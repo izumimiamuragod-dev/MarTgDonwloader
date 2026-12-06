@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MarTgDonwloader</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="gfx-full accent-coral">
+  <!-- Alive Animated Contrasting Dark Gradient Background -->
+  <div class="bg-layer" aria-hidden="true">
+    <div class="bg-mesh"></div>
+    <div class="bg-aurora"></div>
+    <div class="bg-stars"></div>
+    <div class="bg-grid"></div>
+    <div class="bg-ring bg-ring-1"></div>
+    <div class="bg-ring bg-ring-2"></div>
+    <div class="bg-ring bg-ring-3"></div>
+    <div class="bg-beam"></div>
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+    <div class="ambient-orb orb-4"></div>
+    <div class="ambient-orb orb-5"></div>
+    <div class="bg-cursor-glow"></div>
+  </div>
+
+  <div id="app" class="app-shell">
+    <!-- Custom Frameless Titlebar -->
+    <header class="titlebar pywebview-drag-region">
+      <div class="titlebar-left pywebview-drag-region">
+        <div class="brand-mark pywebview-drag-region" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="currentColor"/>
+          </svg>
+        </div>
+        <span class="brand-name pywebview-drag-region">MarTgDonwloader</span>
+        <span id="tdl-error-pill" class="status-pill err hidden pywebview-drag-region" data-i18n="title.missing_engine">Модуль не найден</span>
+      </div>
+
+      <!-- Raycast Floating Pill Navigation -->
+      <nav class="top-nav" aria-label="Разделы">
+        <button class="nav-pill hover-spot active" data-tab="downloads"><span data-i18n="nav.downloads">Загрузки</span></button>
+        <button class="nav-pill hover-spot" data-tab="details">
+          <span data-i18n="nav.details">Подробнее</span>
+          <span id="details-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-pill hover-spot" data-tab="history"><span data-i18n="nav.history">История</span></button>
+        <button class="nav-pill hover-spot" data-tab="settings"><span data-i18n="nav.settings">Настройки</span></button>
+      </nav>
+
+      <div class="titlebar-right">
+        <button id="btn-cmd-palette" class="kbd-trigger hover-spot" data-i18n-title="title.commands_tip" title="Быстрые команды (Ctrl+K)">
+          <span data-i18n="title.commands">Команды</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        <div class="win-controls">
+          <button id="win-min" class="win-btn hover-spot" data-i18n-title="title.min" title="Свернуть">
+            <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+          <button id="win-max" class="win-btn hover-spot" data-i18n-title="title.max" title="Развернуть">
+            <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.35"/></svg>
+          </button>
+          <button id="win-close" class="win-btn win-close hover-spot" data-i18n-title="title.close" title="Закрыть">
+            <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Viewport -->
+    <main class="main-viewport">
+      <!-- ==================== TAB 1: DOWNLOADS ==================== -->
+      <section id="tab-downloads" class="tab-pane active">
+        <div class="downloads-workspace">
+          <!-- Source & Folder Bar -->
+          <div class="card source-card">
+            <div class="source-top-row">
+              <div class="segmented" role="tablist">
+                <button class="seg-btn hover-spot active" data-mode="saved"><span data-i18n="src.saved">Избранное</span></button>
+                <button class="seg-btn hover-spot" data-mode="chat"><span data-i18n="src.chat">Чат / Канал</span></button>
+                <button class="seg-btn hover-spot" data-mode="links"><span data-i18n="src.links">По ссылкам</span></button>
+              </div>
+
+              <div class="folder-bar">
+                <button id="btn-pick-folder" class="btn btn-subtle hover-spot" data-i18n-title="src.pick_folder_tip" title="Выбрать любую папку для сохранения">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+                  </svg>
+                  <span id="current-folder-label" class="mono folder-text">downloads</span>
+                </button>
+
+                <div id="recent-folders-cselect" class="cselect" data-i18n-title="src.recent_folders_tip" title="Недавние папки">
+                  <button type="button" class="cselect-trigger hover-spot">
+                    <span class="cselect-value mono">downloads</span>
+                    <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="6 9 12 15 18 9"/>
+                    </svg>
+                  </button>
+                  <div class="cselect-menu hidden"></div>
+                </div>
+
+                <button id="btn-open-folder" class="btn btn-icon hover-spot" data-i18n-title="src.open_folder_tip" title="Открыть папку в Проводнике (Ctrl+O)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Saved / Chat Controls -->
+            <div id="chat-controls" class="source-controls">
+              <div id="saved-hint" class="muted-hint" data-i18n="src.saved_hint">
+                Загружает список последних файлов из вашего «Избранного» в Telegram.
+              </div>
+
+              <div id="chat-id-wrap" class="chat-id-group hidden">
+                <div class="input-with-info">
+                  <input id="chat-id-input" type="text" data-i18n-placeholder="src.chat_placeholder" placeholder="ID чата (1234567890) или @username" />
+                  <div class="info-dot-wrap" tabindex="0">
+                    <span class="info-dot" data-i18n-title="src.id_help_label" aria-label="Как узнать ID">i</span>
+                    <div class="info-popover popover-down">
+                      <div class="popover-title" data-i18n="src.id_help_title">Как получить ID чата</div>
+                      <div data-i18n-html="src.id_help_html">
+                        <div class="popover-item"><b>1. Кнопка «Мои чаты»</b> — выберите любой чат или канал прямо из списка.</div>
+                        <div class="popover-item"><b>2. Из ссылки на сообщение</b> — скопируйте ссылку вида <code>t.me/c/1234567890/55</code>. Число после <code>/c/</code> и есть ID.</div>
+                        <div class="popover-item"><b>3. Публичный канал</b> — можно ввести короткое имя <code>@username</code>.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <button id="btn-my-chats" class="btn btn-subtle hover-spot">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                  </svg>
+                  <span data-i18n="src.my_chats">Мои чаты</span>
+                </button>
+              </div>
+
+              <div class="count-controls">
+                <span class="field-label" data-i18n="src.show">Показать:</span>
+                <div class="count-presets">
+                  <button class="chip-btn hover-spot" data-count="30"><span>30</span></button>
+                  <button class="chip-btn hover-spot active" data-count="50"><span>50</span></button>
+                  <button class="chip-btn hover-spot" data-count="100"><span>100</span></button>
+                  <button class="chip-btn hover-spot" data-count="250"><span>250</span></button>
+                </div>
+                <div class="custom-stepper" data-i18n-title="src.custom_count_tip" title="Своё количество сообщений (1–5000)">
+                  <input id="custom-count-input" type="number" min="1" max="5000" value="50" class="count-input mono" />
+                  <div class="stepper-btns">
+                    <button type="button" class="stepper-btn hover-spot" data-step-target="custom-count-input" data-step="10" data-i18n-title="src.step_more" aria-label="Больше">
+                      <svg width="10" height="10" viewBox="0 0 12 12"><path d="M2.5 7.5L6 4L9.5 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button type="button" class="stepper-btn hover-spot" data-step-target="custom-count-input" data-step="-10" data-i18n-title="src.step_less" aria-label="Меньше">
+                      <svg width="10" height="10" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8L9.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <button id="btn-fetch" class="btn btn-cta hover-sweep hover-spot" data-i18n-title="src.fetch_tip" title="Обновить список (Ctrl+R)">
+                  <svg class="btn-icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                  <span class="btn-label" data-i18n="src.fetch">Загрузить список</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Links Controls -->
+            <div id="links-controls" class="links-controls hidden">
+              <textarea id="links-input" rows="3" data-i18n-placeholder="src.links_placeholder" placeholder="Вставьте ссылки на посты Telegram (по одной на строку):&#10;https://t.me/c/1234567890/55&#10;https://t.me/channel_name/1024"></textarea>
+              <div class="links-actions">
+                <div class="toggle-with-info">
+                  <label class="custom-check-row">
+                    <input id="chk-group-links" type="checkbox" checked class="sr-only" />
+                    <span class="custom-chk">
+                      <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.2L5.6 10.3L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </span>
+                    <span data-i18n="src.group_links">Скачивать весь альбом / все части архива целиком</span>
+                  </label>
+                  <div class="info-dot-wrap inline-info" tabindex="0">
+                    <span class="info-dot">i</span>
+                    <div class="info-popover popover-down">
+                      <div class="popover-title" data-i18n="src.group_help_title">Автосбор альбома и частей архива</div>
+                      <div data-i18n-html="src.group_help_html">
+                        <div class="popover-item">Если в одном посте лежит сразу много файлов (например, части <code>.z01–.z100</code> и <code>.zip</code>), достаточно вставить ссылку на любой из них — программа скачает все части автоматически.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <button id="btn-paste-links" class="btn btn-subtle hover-spot">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                  </svg>
+                  <span data-i18n="src.paste_links">Вставить из буфера</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Files List Card -->
+          <div id="files-card" class="card files-card">
+            <div class="toolbar">
+              <div class="search-box">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input id="file-search" type="text" data-i18n-placeholder="files.search" placeholder="Поиск по имени, z01..z100, группе... (Ctrl+F)" />
+              </div>
+
+              <div class="filter-pills">
+                <button class="chip-btn hover-spot active" data-filter="all"><span data-i18n="files.all">Все</span></button>
+                <button class="chip-btn hover-spot" data-filter="archive"><span data-i18n="files.archives">Архивы</span></button>
+                <button class="chip-btn hover-spot" data-filter="video"><span data-i18n="files.video">Видео</span></button>
+                <button class="chip-btn hover-spot" data-filter="missing"><span data-i18n="files.missing">Не скачаны</span></button>
+              </div>
+
+              <div class="select-actions">
+                <button id="btn-sel-all" class="btn btn-ghost hover-spot" title="Ctrl+A"><span data-i18n="files.select_all">Выбрать все</span></button>
+                <button id="btn-sel-none" class="btn btn-ghost hover-spot"><span data-i18n="files.select_none">Снять</span></button>
+              </div>
+            </div>
+
+            <div id="archive-warning" class="inline-alert hidden"></div>
+
+            <div id="files-list-scroll" class="files-scroll">
+              <div id="files-empty" class="empty-state">
+                <div class="empty-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>
+                  </svg>
+                </div>
+                <div class="empty-title" data-i18n="files.empty_title">Список файлов пока пуст</div>
+                <div class="empty-sub" data-i18n="files.empty_sub">Выберите «Избранное» или укажите чат и нажмите «Загрузить список». Вес и группы определятся сразу.</div>
+              </div>
+              <div id="files-container" class="files-container"></div>
+            </div>
+
+            <div class="files-footer">
+              <span id="files-summary" class="mono muted-text">Всего: 0 • Выбрано: 0 (0 Б)</span>
+              <span class="muted-text" data-i18n="files.footer_tip">Клик по бейджу группы отмечает весь архив разом</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="zen-spacer" aria-hidden="true"></div>
+      </section>
+
+      <!-- ==================== TAB 2: DETAILS ("ПОДРОБНЕЕ") ==================== -->
+      <section id="tab-details" class="tab-pane">
+        <div class="details-workspace">
+        <div class="details-top-band">
+        <div class="details-stats-grid">
+          <div class="stat-card card">
+            <span class="stat-label" data-i18n="det.downloaded_total">Скачано / Всего</span>
+            <span id="det-bytes" class="stat-value mono">0 Б / 0 Б</span>
+          </div>
+          <div class="stat-card card">
+            <span class="stat-label" data-i18n="det.remaining">Осталось скачать</span>
+            <span id="det-remaining" class="stat-value mono">0 Б</span>
+          </div>
+          <div class="stat-card card">
+            <span class="stat-label" data-i18n="det.speed">Текущая скорость</span>
+            <span id="det-speed" class="stat-value mono accent-text">—</span>
+          </div>
+          <div class="stat-card card">
+            <span class="stat-label" data-i18n="det.eta">Осталось времени</span>
+            <span id="det-eta" class="stat-value mono">—</span>
+          </div>
+        </div>
+
+        <div class="details-telemetry-row">
+          <div id="sparkline-card" class="card sparkline-card">
+            <div class="telemetry-head">
+              <span class="stat-label" data-i18n="det.spark_title">График скорости</span>
+              <span id="sparkline-peak" class="mono muted-text" style="font-size:11px;">Пик: —</span>
+            </div>
+            <div class="sparkline-wrap">
+              <div id="spark-hover-tip" class="spark-hover-tip hidden mono"></div>
+              <svg id="speed-sparkline-svg" class="sparkline-svg" viewBox="0 0 360 48" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.34" />
+                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01" />
+                  </linearGradient>
+                </defs>
+                <path id="spark-fill-path" d="" fill="url(#sparkGrad)" />
+                <path id="spark-line-path" d="" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <line id="spark-hover-line" class="hidden" x1="0" y1="0" x2="0" y2="48" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="2 2" />
+                <circle id="spark-hover-dot" class="hidden" cx="0" cy="0" r="3.4" fill="var(--accent)" stroke="#090b10" stroke-width="1.4" />
+              </svg>
+            </div>
+          </div>
+        </div>
+        </div>
+
+        <div id="det-anomaly-alert" class="inline-alert hidden"></div>
+
+        <div id="details-swarm-card" class="card swarm-panel hidden">
+          <div class="unpack-progress-head">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <strong style="font-size:13px;" data-i18n="swarm.det_title">Рой ботов (параллельная закачка)</strong>
+              <span id="det-swarm-group" class="muted-text mono" style="font-size:11px;"></span>
+            </div>
+            <span id="det-swarm-summary" class="status-pill ok mono">0 / 0</span>
+          </div>
+          <div id="det-swarm-grid" class="swarm-bots-grid"></div>
+        </div>
+
+        <div id="details-unpack-card" class="card unpack-progress-card hidden">
+          <div class="unpack-progress-head">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <strong style="font-size:13px;" data-i18n="det.unpack_title">Распаковка архивов</strong>
+              <span id="det-unpack-stage" class="muted-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">—</span>
+            </div>
+            <span id="det-unpack-pct" class="eta-pill mono">0%</span>
+          </div>
+          <div class="unpack-progress-bar">
+            <div id="det-unpack-fill" class="unpack-progress-fill"></div>
+          </div>
+          <div class="unpack-progress-meta">
+            <span id="det-unpack-file" class="mono">—</span>
+            <span id="det-unpack-dest" class="unpack-dest-line mono"></span>
+          </div>
+          <div id="det-unpack-error" class="inline-alert hidden"></div>
+          <div id="det-unpack-pass-row" class="hidden" style="display:flex;gap:8px;align-items:center;margin-top:2px;">
+            <div class="password-input-wrap" style="flex:1;">
+              <input id="det-unpack-pass-input" type="password" data-i18n-placeholder="det.unpack_pass_ph" placeholder="Введите пароль от архива..." />
+              <button type="button" class="btn-eye-toggle hover-spot" data-eye-for="det-unpack-pass-input" aria-label="Показать пароль"></button>
+            </div>
+            <button id="btn-det-unpack-pass" type="button" class="btn btn-cta hover-sweep hover-spot"><span class="btn-label" data-i18n="det.unpack_retry_btn">Распаковать</span></button>
+          </div>
+        </div>
+
+        <div class="card details-list-card">
+          <div class="details-head">
+            <div>
+              <h2 class="section-title" data-i18n="det.per_file_title">Состояние по каждому файлу</h2>
+              <span id="det-sub" class="muted-text" data-i18n="det.per_file_sub">Прогресс, оставшийся объём, скорость и время обновляются автоматически</span>
+            </div>
+            <label class="custom-check-row">
+              <input id="chk-raw-log" type="checkbox" class="sr-only" />
+              <span class="custom-chk">
+                <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.2L5.6 10.3L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span data-i18n="det.logs_toggle">Подробные логи</span>
+            </label>
+          </div>
+
+          <div id="details-scroll" class="details-scroll">
+            <div id="details-empty" class="empty-state">
+              <div class="empty-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+              </div>
+              <div class="empty-title" data-i18n="det.empty_title">Активных загрузок нет</div>
+              <div class="empty-sub" data-i18n="det.empty_sub">Выберите файлы на вкладке «Загрузки» и запустите скачивание.</div>
+            </div>
+            <div id="details-tasks-list" class="details-tasks-list"></div>
+          </div>
+
+          <pre id="raw-log-box" class="raw-log-box mono hidden"></pre>
+        </div>
+        </div>
+        <div class="zen-spacer" aria-hidden="true"></div>
+      </section>
+
+      <!-- ==================== TAB 3: HISTORY ==================== -->
+      <section id="tab-history" class="tab-pane">
+        <div class="card history-card">
+          <div class="toolbar">
+            <div class="search-box">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="history-search" type="text" data-i18n-placeholder="hist.search" placeholder="Поиск по истории и именам файлов..." />
+            </div>
+            <div class="filter-pills">
+              <button class="chip-btn hover-spot active" data-hfilter="all"><span data-i18n="hist.all">Все</span></button>
+              <button class="chip-btn hover-spot" data-hfilter="Завершено"><span data-i18n="hist.done">Завершено</span></button>
+              <button class="chip-btn hover-spot" data-hfilter="Остановлено"><span data-i18n="hist.stopped">Остановлено</span></button>
+              <button class="chip-btn hover-spot" data-hfilter="Ошибка"><span data-i18n="hist.error">Ошибки</span></button>
+            </div>
+            <button id="btn-clear-history" class="btn btn-danger-ghost hover-spot">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              </svg>
+              <span data-i18n="hist.clear">Очистить</span>
+            </button>
+          </div>
+
+          <div id="history-scroll" class="history-scroll">
+            <div id="history-empty" class="empty-state">
+              <div class="empty-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                </svg>
+              </div>
+              <div class="empty-title" data-i18n="hist.empty_title">История загрузок пуста</div>
+              <div class="empty-sub" data-i18n="hist.empty_sub">Завершённые и остановленные скачивания будут автоматически сохраняться здесь.</div>
+            </div>
+            <div id="history-list" class="history-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: SETTINGS ==================== -->
+      <section id="tab-settings" class="tab-pane">
+        <div class="settings-scroll">
+          <!-- Network, Proxy (TG WS Proxy / MTProto / SOCKS5 / HTTP) & Telegram Session -->
+          <div id="sec-network" class="card settings-section">
+            <div class="settings-header">
+              <div>
+                <h2 class="section-title" data-i18n="set.net_title">Сессия Telegram и прокси</h2>
+                <p class="muted-text" data-i18n="set.net_sub">Независимая сессия исключает сбои при открытом Telegram Desktop; прокси помогает обойти замедление провайдера</p>
+              </div>
+            </div>
+
+            <!-- Independent Session Row -->
+            <div class="session-box">
+              <div class="session-info">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div style="font-weight:600;font-size:13px;" data-i18n="set.session_label">Сессия аккаунта</div>
+                  <span id="session-state-pill" class="status-pill">Доп. сессия не создана</span>
+                </div>
+                <div id="session-status-desc" class="muted-text">Общая с Telegram Desktop</div>
+              </div>
+              <div class="session-actions">
+                <div id="set-session-cselect" class="cselect">
+                  <button type="button" class="cselect-trigger hover-spot">
+                    <span class="cselect-value">Общая с Telegram Desktop</span>
+                    <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="cselect-menu hidden"></div>
+                </div>
+                <button id="btn-desktop-login" class="btn btn-subtle hover-spot">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span data-i18n="set.desktop_btn">Импорт из Telegram Desktop</span>
+                </button>
+                <button id="btn-qr-login" class="btn btn-subtle hover-spot">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/></svg>
+                  <span data-i18n="set.qr_btn">Вход по QR</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Proxy Controls -->
+            <div class="proxy-grid">
+              <div class="field-box">
+                <div class="label-with-info">
+                  <span data-i18n="set.proxy_type">Тип подключения</span>
+                  <div class="info-dot-wrap inline-info" tabindex="0">
+                    <span class="info-dot">i</span>
+                    <div class="info-popover popover-up">
+                      <div class="popover-title" data-i18n="set.proxy_help_title">Прокси и TG WS Proxy</div>
+                      <div data-i18n-html="set.proxy_help_html">
+                        <div class="popover-item">• <b>TG WS Proxy</b> — подключается к запущенному локальному прокси (SOCKS5, HTTP или MTProto <code>tg://proxy?...</code>) для обхода замедлений.</div>
+                        <div class="popover-item">• <b>MTProto</b> — встроенный мост с полной поддержкой обычных, <code>dd</code> и <code>ee</code> (FakeTLS) секретов.</div>
+                        <div class="popover-item">• <b>SOCKS5 / HTTP</b> — стандартные прокси. Все настройки применяются сразу без перезапуска.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div id="set-proxy-mode-cselect" class="cselect full-w">
+                  <button type="button" class="cselect-trigger hover-spot">
+                    <span class="cselect-value">Прямое подключение</span>
+                    <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="cselect-menu hidden"></div>
+                </div>
+              </div>
+
+              <div class="field-box">
+                <span data-i18n="set.proxy_paste">Быстрая вставка ссылки прокси</span>
+                <div style="display:flex;gap:6px;">
+                  <input id="proxy-link-input" type="text" data-i18n-placeholder="set.proxy_paste_ph" placeholder="tg://proxy?..., t.me/socks?... или socks5://..." style="flex:1;" />
+                  <button id="btn-parse-proxy" class="btn btn-subtle hover-spot"><span data-i18n="set.proxy_apply">Применить</span></button>
+                </div>
+              </div>
+            </div>
+
+            <div id="proxy-fields-wrap" class="proxy-fields hidden">
+              <div class="field-box">
+                <span data-i18n="set.proxy_host">Адрес / Хост</span>
+                <input id="set-proxy-host" type="text" placeholder="127.0.0.1" class="mono" />
+              </div>
+              <div class="field-box">
+                <span data-i18n="set.proxy_port">Порт</span>
+                <input id="set-proxy-port" type="number" min="1" max="65535" placeholder="1080" class="mono" />
+              </div>
+              <div id="proxy-auth-wrap" class="field-box">
+                <span data-i18n="set.proxy_user">Логин (опц.)</span>
+                <input id="set-proxy-user" type="text" placeholder="user" />
+              </div>
+              <div id="proxy-pass-wrap" class="field-box">
+                <span data-i18n="set.proxy_pass">Пароль (опц.)</span>
+                <input id="set-proxy-pass" type="text" placeholder="pass" />
+              </div>
+              <div id="proxy-secret-wrap" class="field-box hidden" style="grid-column: span 2;">
+                <span data-i18n="set.proxy_secret">Секрет MTProto (hex, dd... или ee... FakeTLS)</span>
+                <input id="set-proxy-secret" type="text" data-i18n-placeholder="set.proxy_secret_ph" placeholder="ee... или dd00000000000000000000000000000000" class="mono" />
+              </div>
+            </div>
+
+            <div class="proxy-actions-row">
+              <button id="btn-detect-tgws" class="btn btn-subtle hover-spot">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <span data-i18n="set.find_tgws">Найти прокси</span>
+              </button>
+              <button id="btn-test-proxy" class="btn btn-subtle hover-spot">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span data-i18n="set.test_proxy">Проверить подключение</span>
+              </button>
+              <span id="proxy-test-status" class="muted-text mono"></span>
+            </div>
+
+            <!-- Bot Swarm Accelerator Config -->
+            <div class="swarm-settings-box">
+              <div class="swarm-settings-head">
+                <div>
+                  <div style="font-weight:600;font-size:13px;" data-i18n="swarm.set_title">Рой ботов (ускорение через группу)</div>
+                  <div class="muted-text" style="font-size:11.5px;" data-i18n="swarm.set_sub">Делит файлы и крупные архивы по кускам между ботами через общую группу — без дублей и ограничений 1 аккаунта</div>
+                </div>
+                <label class="switch-row" style="flex-shrink:0;">
+                  <input id="set-swarm-enabled" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="swarm.set_enable">Скачивать через рой ботов</span>
+                </label>
+              </div>
+
+              <div class="swarm-settings-row">
+                <div class="field-box">
+                  <span data-i18n="swarm.set_count">Количество ботов в работе</span>
+                  <div class="swarm-count-stepper">
+                    <div class="num-stepper">
+                      <button type="button" class="stepper-btn hover-spot" data-step-target="set-swarm-count" data-step="-1">−</button>
+                      <input id="set-swarm-count" type="number" min="2" max="99" value="2" />
+                      <button type="button" class="stepper-btn hover-spot" data-step-target="set-swarm-count" data-step="1">+</button>
+                    </div>
+                    <button id="btn-swarm-use-all" type="button" class="chip-btn hover-spot" data-i18n="swarm.set_use_all">Все</button>
+                  </div>
+                </div>
+
+                <div class="field-box" style="flex:1;min-width:220px;">
+                  <span data-i18n="swarm.set_group">Ссылка или ID группы-буфера</span>
+                  <input id="set-swarm-group" type="text" placeholder="https://t.me/+..." class="mono" />
+                </div>
+              </div>
+
+              <div class="swarm-mode-row">
+                <span class="muted-text" style="font-size:11.5px;" data-i18n="swarm.mode_label">Режим работы ботов</span>
+                <div class="swarm-mode-pills">
+                  <button type="button" class="chip-btn hover-spot active" data-swarm-mode="spread" data-i18n="swarm.mode_spread">Равномерно по файлам</button>
+                  <button type="button" class="chip-btn hover-spot" data-swarm-mode="focus" data-i18n="swarm.mode_focus">Все боты на 1 файл</button>
+                </div>
+              </div>
+
+              <div class="swarm-actions-bar">
+                <label class="switch-row">
+                  <input id="set-swarm-clean" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="swarm.set_clean">Удалять пересланные файлы из группы после скачивания</span>
+                </label>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <button id="btn-swarm-recommend" type="button" class="btn btn-subtle hover-spot">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                    <span data-i18n="swarm.set_rec_btn">Сколько ботов выбрать?</span>
+                  </button>
+                  <button id="btn-check-swarm" type="button" class="btn btn-subtle hover-spot">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    <span data-i18n="swarm.set_check">Проверить рой и права</span>
+                  </button>
+                  <button id="btn-toggle-swarm-tokens" type="button" class="btn btn-ghost hover-spot">
+                    <span data-i18n="swarm.set_tokens_btn">Токены ботов</span>
+                  </button>
+                  <button id="btn-swarm-guide" type="button" class="btn btn-ghost hover-spot">
+                    <span data-i18n="swarm.set_guide_btn">Как настроить</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="swarm-rec-box" class="swarm-health-status hidden"></div>
+              <div id="swarm-advisory-box" class="swarm-advisory-box hidden"></div>
+              <div id="swarm-health-status" class="swarm-health-status hidden"></div>
+
+              <div id="swarm-guide-box" class="swarm-guide-box hidden">
+                <div data-i18n="swarm.set_guide_1">1. Создайте минимум 2 ботов у @BotFather (/newbot) и скопируйте их токены в поле ниже.</div>
+                <div data-i18n="swarm.set_guide_2">2. Создайте приватную группу в Telegram и добавьте туда всех ботов.</div>
+                <div data-i18n="swarm.set_guide_3">3. Назначьте ботов администраторами группы (достаточно права удаления сообщений) — или отключите Group Privacy в @BotFather.</div>
+                <div data-i18n="swarm.set_guide_4">4. Вставьте пригласительную ссылку (https://t.me/+...) или ID группы выше и нажмите «Проверить рой и права».</div>
+              </div>
+
+              <div id="swarm-tokens-wrap" class="hidden" style="display:flex;flex-direction:column;gap:5px;">
+                <span class="muted-text" style="font-size:11.5px;" data-i18n="swarm.set_tokens_hint">По одному токену от @BotFather на строку (от 2 до любого количества):</span>
+                <textarea id="set-swarm-tokens" rows="5" class="mono" style="font-size:11.5px;resize:vertical;"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Graphics & Styles -->
+          <div class="card settings-section">
+            <h2 class="section-title" data-i18n="set.gfx_title">Графика и стили</h2>
+            <div class="gfx-choice-group">
+              <button class="gfx-card hover-spot" data-gfx="full">
+                <div class="preset-title" data-i18n="set.gfx_full">Полная графика</div>
+                <div class="preset-desc" data-i18n="set.gfx_full_desc">Живой анимированный градиент, размытие, свет за курсором и перелистывание вкладок</div>
+              </button>
+              <button class="gfx-card hover-spot" data-gfx="simple">
+                <div class="preset-title" data-i18n="set.gfx_simple">Упрощённый стиль</div>
+                <div class="preset-desc" data-i18n="set.gfx_simple_desc">Плоские строгие поверхности без блюра и анимаций — максимальная лёгкость</div>
+              </button>
+            </div>
+
+            <div class="settings-row-2">
+              <div class="field-box">
+                <span data-i18n="set.theme_label">Цветовая тема</span>
+                <div id="set-accent-cselect" class="cselect full-w">
+                  <button type="button" class="cselect-trigger hover-spot">
+                    <span class="cselect-value">Коралловый</span>
+                    <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="cselect-menu hidden"></div>
+                </div>
+              </div>
+
+              <div class="field-box">
+                <span data-i18n="set.scale_label">Масштаб интерфейса (Ctrl + / -)</span>
+                <div id="set-scale-cselect" class="cselect full-w">
+                  <button type="button" class="cselect-trigger hover-spot">
+                    <span class="cselect-value">100%</span>
+                    <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="cselect-menu hidden"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-box" style="margin-top:2px;">
+              <span data-i18n="set.font_label">Шрифт интерфейса</span>
+              <div class="lang-row">
+                <div id="set-font-cselect" class="cselect" style="min-width:220px;flex:1;max-width:320px;">
+                  <button type="button" class="cselect-trigger hover-spot" style="max-width:none;width:100%;">
+                    <span class="cselect-value">Inter</span>
+                    <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="cselect-menu hidden"></div>
+                </div>
+                <button id="btn-font-refresh" class="btn btn-subtle hover-spot"><span data-i18n="set.font_refresh">Обновить</span></button>
+                <button id="btn-font-folder" class="btn btn-subtle hover-spot"><span data-i18n="set.font_folder">Папка шрифтов</span></button>
+              </div>
+              <span class="muted-text" style="font-size:11.5px;" data-i18n="set.font_hint">Поместите .ttf, .otf или .woff2 в папку fonts/. Недостающие символы автоматически берутся из базового шрифта.</span>
+            </div>
+          </div>
+
+          <!-- Language & Custom Translations -->
+          <div class="card settings-section">
+            <h2 class="section-title" data-i18n="set.lang_title">Язык интерфейса и локализация</h2>
+            <div class="lang-row">
+              <div id="set-lang-cselect" class="cselect" style="min-width:210px;">
+                <button type="button" class="cselect-trigger hover-spot" style="max-width:none;">
+                  <span class="cselect-value">Русский</span>
+                  <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="cselect-menu hidden"></div>
+              </div>
+              <button id="btn-lang-refresh" class="btn btn-subtle hover-spot"><span data-i18n="set.lang_refresh">Обновить языки</span></button>
+              <button id="btn-lang-folder" class="btn btn-subtle hover-spot"><span data-i18n="set.lang_folder">Папка языков</span></button>
+              <button id="btn-lang-guide" class="btn btn-ghost hover-spot"><span data-i18n="set.lang_guide">Мини-гайд по языкам</span></button>
+            </div>
+            <div id="lang-guide-box" class="lang-guide-box hidden" data-i18n-html="set.lang_guide_html">
+              <div><b>Как добавить свой язык:</b></div>
+              <div>1. Нажмите <b>«Папка языков»</b> — откроется папка <code>languages/</code>.</div>
+              <div>2. Скопируйте <code>ru.json</code> и переименуйте, например в <code>custom.json</code>.</div>
+              <div>3. Внутри измените <code>_meta.code</code>, <code>_meta.name</code> и переведите значения справа от двоеточия (в кодировке UTF-8).</div>
+              <div>4. Нажмите <b>«Обновить языки»</b> — программа сама найдёт новый файл и добавит его в список!</div>
+            </div>
+          </div>
+
+          <!-- Folders & Behavior -->
+          <div class="card settings-section">
+            <h2 class="section-title" data-i18n="set.folders_title">Папки и поведение</h2>
+            <div class="folder-setting-row">
+              <input id="set-download-dir" type="text" readonly />
+              <button id="btn-set-browse" class="btn btn-subtle hover-spot"><span data-i18n="set.choose_folder">Выбрать папку</span></button>
+            </div>
+
+            <div class="toggles-grid">
+              <div class="toggle-with-info">
+                <label class="switch-row">
+                  <input id="set-auto-heal" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="set.auto_heal">Автовосстановление и удержание пиковой скорости</span>
+                </label>
+                <div class="info-dot-wrap inline-info" tabindex="0">
+                  <span class="info-dot">i</span>
+                  <div class="info-popover popover-up">
+                    <div class="popover-title" data-i18n="set.auto_heal_title">Защита и авто-оптимизация скорости</div>
+                    <div data-i18n-html="set.auto_heal_html">
+                      <div class="popover-item">Если скорость существенно проседает ниже пика или замирает, программа автоматически обновляет каналы и подбирает оптимальные потоки без потери прогресса.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toggle-with-info">
+                <label class="switch-row">
+                  <input id="set-realtime-opt" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="set.realtime_opt">Умная авто-подстройка потоков в реальном времени</span>
+                </label>
+                <div class="info-dot-wrap inline-info" tabindex="0">
+                  <span class="info-dot">i</span>
+                  <div class="info-popover popover-up popover-right">
+                    <div class="popover-title" data-i18n="set.realtime_opt_title">Реалтайм-удержание пиковой скорости</div>
+                    <div data-i18n-html="set.realtime_opt_html">
+                      <div class="popover-item">Автоматически переключает профиль потоков на лету при просадке скорости от пика, а также позволяет менять пресеты скорости прямо во время скачивания.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toggle-with-info">
+                <label class="switch-row">
+                  <input id="set-subfolder" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="set.subfolder">Создавать подпапку по источнику</span>
+                </label>
+                <div class="info-dot-wrap inline-info" tabindex="0">
+                  <span class="info-dot">i</span>
+                  <div class="info-popover popover-up popover-right">
+                    <div class="popover-title" data-i18n="set.subfolder_title">Раздельные подпапки</div>
+                    <div data-i18n-html="set.subfolder_html">
+                      <div class="popover-item">Файлы из «Избранного» или разных каналов будут складываться в отдельные папки с названием чата.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toggle-with-info">
+                <label class="switch-row">
+                  <input id="set-skip-same" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="set.skip_same">Пропускать уже скачанные файлы</span>
+                </label>
+                <div class="info-dot-wrap inline-info" tabindex="0">
+                  <span class="info-dot">i</span>
+                  <div class="info-popover popover-up">
+                    <div class="popover-title" data-i18n="set.skip_same_title">Пропуск дубликатов</div>
+                    <div data-i18n-html="set.skip_same_html">
+                      <div class="popover-item">Если файл с таким же названием и размером уже лежит в папке, повторно он качаться не будет.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toggle-with-info">
+                <label class="switch-row">
+                  <input id="set-auto-continue" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="set.auto_continue">Докачивать прерванные файлы</span>
+                </label>
+                <div class="info-dot-wrap inline-info" tabindex="0">
+                  <span class="info-dot">i</span>
+                  <div class="info-popover popover-up popover-right">
+                    <div class="popover-title" data-i18n="set.auto_continue_title">Автоматическая докачка</div>
+                    <div data-i18n-html="set.auto_continue_html">
+                      <div class="popover-item">При сбое сети или остановке программа продолжит загрузку с прерванного места, а не с нуля.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toggle-with-info">
+                <label class="switch-row">
+                  <input id="set-takeout" type="checkbox" class="sr-only" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span data-i18n="set.takeout">Щадящий режим для больших архивов</span>
+                </label>
+                <div class="info-dot-wrap inline-info" tabindex="0">
+                  <span class="info-dot">i</span>
+                  <div class="info-popover popover-up">
+                    <div class="popover-title" data-i18n="set.takeout_title">Режим для больших архивов</div>
+                    <div data-i18n-html="set.takeout_html">
+                      <div class="popover-item">Использует отдельный режим выгрузки с более мягкими лимитами Telegram при скачивании сотен гигабайт.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <label class="switch-row">
+                <input id="set-open-finish" type="checkbox" class="sr-only" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span data-i18n="set.open_finish">Открывать папку после завершения</span>
+              </label>
+
+              <label class="switch-row">
+                <input id="set-sound-finish" type="checkbox" class="sr-only" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span data-i18n="set.sound_finish">Звуковой сигнал по завершении</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Hotkeys Cheat Sheet -->
+          <div class="card settings-section">
+            <h2 class="section-title" data-i18n="set.hotkeys_title">Горячие клавиши</h2>
+            <div class="hotkeys-grid mono">
+              <div class="hk-row"><span data-i18n="hk.cmd">Командная палитра</span><kbd>Ctrl + K</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.tabs">Переключение вкладок</span><kbd>Ctrl + 1..4</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.refresh">Обновить список</span><kbd>Ctrl + R</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.search">Поиск файлов</span><kbd>Ctrl + F</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.select_all">Выбрать все файлы</span><kbd>Ctrl + A</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.start">Начать скачивание</span><kbd>Ctrl + Enter</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.folder">Открыть папку</span><kbd>Ctrl + O</kbd></div>
+              <div class="hk-row"><span data-i18n="hk.scale">Масштаб</span><kbd>Ctrl + / - / 0</kbd></div>
+            </div>
+          </div>
+
+          <!-- Updates & About -->
+          <div id="sec-updates" class="card settings-section">
+            <div class="section-head">
+              <h2 class="section-title" data-i18n="upd.title">Обновления и GitHub</h2>
+              <span id="upd-current-ver" class="badge-pill mono">v1.0.0</span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <span id="upd-status-text" class="muted-text" data-i18n="upd.idle">Нажмите «Проверить обновления», чтобы сверить версию с GitHub Releases.</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="btn-open-github" class="btn btn-subtle hover-spot"><span data-i18n="upd.github_btn">GitHub</span></button>
+                <button id="btn-check-updates" class="btn btn-subtle hover-spot"><span data-i18n="upd.check_btn">Проверить обновления</span></button>
+                <button id="btn-apply-update" class="btn btn-cta hidden hover-sweep hover-spot"><span class="btn-label" data-i18n="upd.install_btn">Обновить</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Sticky Action & Progress Dock -->
+    <footer class="bottom-dock">
+      <div class="dock-progress-track">
+        <div id="dock-progress-fill" class="dock-progress-fill" style="width: 0%;"></div>
+      </div>
+
+      <div class="dock-content">
+        <div class="dock-status-info">
+          <div class="dock-line-1">
+            <span id="dock-status-text" data-i18n="dock.ready">Готово к загрузке</span>
+            <span id="dock-eta-pill" class="eta-pill hidden mono">Ост.: —</span>
+            <span id="dock-anomaly-pill" class="anomaly-pill hidden">Падение скорости</span>
+          </div>
+          <div id="dock-sub-text" class="dock-line-2 mono" data-i18n="dock.sub_default">Выберите файлы и нажмите «Скачать»</div>
+        </div>
+
+        <div class="dock-actions">
+          <button id="btn-go-details" class="btn btn-subtle hover-spot"><span data-i18n="dock.details">Подробнее</span></button>
+          <button id="btn-stop" class="btn btn-danger hidden hover-spot"><span data-i18n="dock.stop">Остановить</span></button>
+          <button id="btn-start-dl" class="btn btn-cta hover-sweep hover-spot" title="Ctrl+Enter">
+            <svg class="btn-icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="btn-start-label" class="btn-label">Скачать (0)</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal: Chat Picker -->
+  <div id="modal-chats" class="modal-backdrop hidden">
+    <div class="modal-panel card">
+      <div class="modal-head">
+        <h3 data-i18n="modal.chats_title">Выбор чата или канала</h3>
+        <button id="btn-close-chats" class="win-btn hover-spot" data-i18n-title="title.close" aria-label="Закрыть">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-search-row">
+        <input id="chat-modal-search" type="text" data-i18n-placeholder="modal.chats_search" placeholder="Поиск по названию, @username или ID..." />
+        <button id="btn-refresh-chats" class="btn btn-subtle hover-spot"><span data-i18n="modal.refresh">Обновить</span></button>
+      </div>
+      <div id="chat-modal-status" class="muted-text" data-i18n="modal.chats_loading">Загрузка списка чатов...</div>
+      <div id="chat-modal-list" class="chat-modal-list"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Independent QR Session Login + Desktop Bypass -->
+  <div id="modal-qr" class="modal-backdrop hidden">
+    <div class="modal-panel card" style="max-width:450px;">
+      <div class="modal-head">
+        <h3 data-i18n="modal.qr_title">Отдельная сессия Telegram</h3>
+        <button id="btn-close-qr" class="win-btn hover-spot" data-i18n-title="title.close" aria-label="Закрыть">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p id="qr-status-text" class="muted-text" data-i18n="modal.qr_gen">Генерируем QR-код...</p>
+      <div id="qr-svg-wrap" class="qr-box">
+        <span class="qr-loading muted-text">•••</span>
+      </div>
+      <div id="qr-2fa-row" class="hidden" style="display:flex;gap:8px;">
+        <div class="password-input-wrap" style="flex:1;">
+          <input id="qr-2fa-input" type="password" data-i18n-placeholder="modal.qr_2fa_ph" placeholder="Облачный пароль (2FA)" />
+          <button type="button" class="btn-eye-toggle hover-spot" data-eye-for="qr-2fa-input" aria-label="Показать пароль"></button>
+        </div>
+        <button id="btn-qr-2fa" class="btn btn-cta hover-sweep hover-spot"><span class="btn-label" data-i18n="modal.qr_login_btn">Войти</span></button>
+      </div>
+      <div style="border-top:1px solid var(--border-subtle);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <span class="muted-text" style="font-size:11.5px;" data-i18n="modal.qr_or_desktop">Если QR не сканируется или долго грузится:</span>
+        <div id="desktop-passcode-row" class="hidden" style="display:flex;gap:8px;">
+          <div class="password-input-wrap" style="flex:1;">
+            <input id="desktop-passcode-input" type="password" data-i18n-placeholder="modal.qr_passcode_ph" placeholder="Код-пароль Telegram Desktop (если есть)" />
+            <button type="button" class="btn-eye-toggle hover-spot" data-eye-for="desktop-passcode-input" aria-label="Показать пароль"></button>
+          </div>
+        </div>
+        <button id="btn-qr-import-desktop" class="btn btn-subtle hover-spot" style="justify-content:center;">
+          <span data-i18n="modal.qr_desktop_btn">Импорт из Telegram Desktop (без QR)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Archive Check & Unpack Prompt -->
+  <div id="modal-archive-prompt" class="modal-backdrop hidden">
+    <div class="modal-panel card" style="max-width:480px;">
+      <div class="modal-head">
+        <h3 data-i18n="arc.modal_title">Обнаружены архивы в загрузке</h3>
+        <button id="btn-close-arc" class="win-btn hover-spot" data-i18n-title="title.close" aria-label="Закрыть">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div id="archive-prompt-groups" class="archive-prompt-groups"></div>
+      <div id="archive-prompt-warnings" class="inline-alert hidden"></div>
+      <div id="archive-extractor-info" class="muted-text mono" style="font-size:11px;"></div>
+      <div style="display:flex;flex-direction:column;gap:8px;padding:6px 2px;">
+        <label class="custom-check-row">
+          <input id="chk-arc-unpack" type="checkbox" checked class="sr-only" />
+          <span class="custom-chk">
+            <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.2L5.6 10.3L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span data-i18n="arc.opt_unpack">Распаковать архив(ы) автоматически после скачивания</span>
+        </label>
+        <label id="arc-delete-row" class="custom-check-row" style="padding-left:22px;">
+          <input id="chk-arc-delete" type="checkbox" class="sr-only" />
+          <span class="custom-chk">
+            <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.2L5.6 10.3L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span data-i18n="arc.opt_delete">Удалить исходные части архива после успешной распаковки</span>
+        </label>
+        <div id="arc-dest-wrap" class="arc-dest-box">
+          <span class="muted-text" style="font-size:11.5px;" data-i18n="arc.dest_label">Куда распаковать (по умолчанию — рядом с архивом)</span>
+          <div class="arc-dest-row">
+            <input id="arc-dest-input" type="text" readonly data-i18n-placeholder="arc.dest_ph" placeholder="Папка загрузки (рядом с архивом)" />
+            <button id="btn-arc-pick-dest" type="button" class="btn btn-subtle hover-spot"><span data-i18n="arc.dest_pick">Выбрать...</span></button>
+            <button id="btn-arc-reset-dest" type="button" class="btn btn-ghost hover-spot hidden"><span data-i18n="arc.dest_reset">Сброс</span></button>
+          </div>
+        </div>
+        <div id="arc-pass-wrap" class="arc-dest-box">
+          <span class="muted-text" style="font-size:11.5px;" data-i18n="arc.pass_label">Пароль архива (если есть)</span>
+          <div class="password-input-wrap">
+            <input id="arc-password-input" type="password" data-i18n-placeholder="arc.pass_ph" placeholder="Необязательно — введите пароль архива..." />
+            <button type="button" class="btn-eye-toggle hover-spot" data-eye-for="arc-password-input" aria-label="Показать пароль"></button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="btn-arc-cancel" class="btn btn-subtle hover-spot"><span data-i18n="arc.cancel">Отмена</span></button>
+        <button id="btn-arc-start" class="btn btn-cta hover-sweep hover-spot"><span class="btn-label" data-i18n="arc.start">Начать скачивание</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Manual Unpack Options from History (Password + Folder + Cleanup) -->
+  <div id="modal-unpack-options" class="modal-backdrop hidden">
+    <div class="modal-panel card" style="max-width:480px;">
+      <div class="modal-head">
+        <h3 data-i18n="arc.manual_title">Распаковка архива</h3>
+        <button id="btn-close-unpack-opt" class="win-btn hover-spot" data-i18n-title="title.close" aria-label="Закрыть">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div id="unpack-opt-label" class="muted-text mono" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</div>
+      <div class="arc-dest-box">
+        <span class="muted-text" style="font-size:11.5px;" data-i18n="arc.pass_label">Пароль архива (если есть)</span>
+        <div class="password-input-wrap">
+          <input id="unpack-opt-password" type="password" data-i18n-placeholder="arc.pass_ph" placeholder="Необязательно — введите пароль архива..." />
+          <button type="button" class="btn-eye-toggle hover-spot" data-eye-for="unpack-opt-password" aria-label="Показать пароль"></button>
+        </div>
+      </div>
+      <div class="arc-dest-box">
+        <span class="muted-text" style="font-size:11.5px;" data-i18n="arc.dest_label">Куда распаковать (по умолчанию — рядом с архивом)</span>
+        <div class="arc-dest-row">
+          <input id="unpack-opt-dest" type="text" readonly data-i18n-placeholder="arc.dest_ph" placeholder="Папка загрузки (рядом с архивом)" />
+          <button id="btn-unpack-opt-pick" type="button" class="btn btn-subtle hover-spot"><span data-i18n="arc.dest_pick">Выбрать...</span></button>
+          <button id="btn-unpack-opt-reset" type="button" class="btn btn-ghost hover-spot hidden"><span data-i18n="arc.dest_reset">Сброс</span></button>
+        </div>
+      </div>
+      <label class="custom-check-row" style="margin-top:2px;">
+        <input id="chk-unpack-opt-delete" type="checkbox" class="sr-only" />
+        <span class="custom-chk">
+          <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.2L5.6 10.3L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span data-i18n="arc.opt_delete">Удалить исходные части архива после успешной распаковки</span>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="btn-unpack-opt-cancel" class="btn btn-subtle hover-spot"><span data-i18n="arc.cancel">Отмена</span></button>
+        <button id="btn-unpack-opt-start" class="btn btn-cta hover-sweep hover-spot"><span class="btn-label" data-i18n="arc.unpack_btn">Распаковать</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Raycast Command Palette (Ctrl+K) -->
+  <div id="modal-cmd" class="modal-backdrop hidden">
+    <div class="cmd-panel card">
+      <div class="cmd-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input id="cmd-input" type="text" data-i18n-placeholder="modal.cmd_ph" placeholder="Введите команду... (источник, папка, пресет, графика)" />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="cmd-list" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- Animated Toast Notification -->
+  <div id="toast" class="toast" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
