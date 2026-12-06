@@ -1,0 +1,17 @@
+# User data, sessions, downloads & local assets
+app_data/
+downloads/
+.tdl/
+languages/
+fonts/
+
+# Build & Python cache artifacts
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.log
+
+# Large standalone binaries (distributed via GitHub Releases)
+*.exe
+*.dll
