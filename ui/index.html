@@ -50,6 +50,9 @@
       </nav>
 
       <div class="titlebar-right">
+        <button id="btn-open-guide" class="btn btn-ghost hover-spot" style="height:26px;padding:0 9px;font-size:11.5px;" data-i18n-title="tour.open_tip" title="Путеводитель и помощь">
+          <span data-i18n="tour.open_btn">Путеводитель</span>
+        </button>
         <button id="btn-cmd-palette" class="kbd-trigger hover-spot" data-i18n-title="title.commands_tip" title="Быстрые команды (Ctrl+K)">
           <span data-i18n="title.commands">Команды</span>
           <kbd>Ctrl K</kbd>
@@ -542,9 +545,12 @@
                   </div>
                 </div>
 
-                <div class="field-box" style="flex:1;min-width:220px;">
+                <div class="field-box" style="flex:1;min-width:240px;">
                   <span data-i18n="swarm.set_group">Ссылка или ID группы-буфера</span>
-                  <input id="set-swarm-group" type="text" placeholder="https://t.me/+..." class="mono" />
+                  <div style="display:flex;gap:6px;">
+                    <input id="set-swarm-group" type="text" placeholder="https://t.me/+... или ID" class="mono" style="flex:1;" />
+                    <button id="btn-pick-swarm-group" type="button" class="btn btn-subtle hover-spot" data-i18n="swarm.pick_group_btn">Выбрать группу</button>
+                  </div>
                 </div>
               </div>
 
@@ -912,6 +918,10 @@
             <button type="button" class="btn-eye-toggle hover-spot" data-eye-for="desktop-passcode-input" aria-label="Показать пароль"></button>
           </div>
         </div>
+        <div id="desktop-accounts-row" class="desktop-accounts-box hidden">
+          <span class="muted-text" style="font-size:11.5px;" data-i18n="modal.desktop_pick_acc">Найдено несколько аккаунтов — выберите нужный:</span>
+          <div id="desktop-accounts-list" class="desktop-accounts-list"></div>
+        </div>
         <button id="btn-qr-import-desktop" class="btn btn-subtle hover-spot" style="justify-content:center;">
           <span data-i18n="modal.qr_desktop_btn">Импорт из Telegram Desktop (без QR)</span>
         </button>
@@ -1019,6 +1029,53 @@
         <kbd>ESC</kbd>
       </div>
       <div id="cmd-list" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Guide & Help Welcome -->
+  <div id="modal-tour-welcome" class="modal-backdrop hidden">
+    <div class="modal-panel card" style="max-width:460px;">
+      <div class="modal-head">
+        <h3 data-i18n="tour.welcome_title">Путеводитель и помощь</h3>
+        <button id="btn-close-tour-welcome" class="win-btn hover-spot" data-i18n-title="title.close" aria-label="Закрыть">
+          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p class="muted-text" style="line-height:1.5;font-size:12.5px;" data-i18n="tour.welcome_desc">
+        Быстрая пошаговая настройка: мы плавно подсветим нужные разделы — поможем подключить сессию Telegram, найти прокси на ПК, настроить рой ботов и выбрать папку загрузок.
+      </p>
+      <label class="custom-check-row" style="margin-top:4px;">
+        <input id="chk-tour-dismiss" type="checkbox" class="sr-only" />
+        <span class="custom-chk">
+          <svg width="11" height="11" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.2L5.6 10.3L11.5 3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span data-i18n="tour.dont_show">Больше не показывать при запуске</span>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button id="btn-tour-skip" class="btn btn-subtle hover-spot"><span data-i18n="tour.not_needed">Не нужно</span></button>
+        <button id="btn-tour-start" class="btn btn-cta hover-sweep hover-spot"><span class="btn-label" data-i18n="tour.start">Начать</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Spotlight Tour Layer -->
+  <div id="tour-layer" class="tour-layer hidden" aria-live="polite">
+    <div id="tour-spotlight" class="tour-spotlight"></div>
+    <div id="tour-popover" class="tour-popover card">
+      <div class="tour-pop-head">
+        <span id="tour-step-badge" class="status-pill mono">Шаг 1 / 6</span>
+        <span id="tour-req-badge" class="status-pill">Обязательно</span>
+      </div>
+      <div id="tour-title" class="tour-pop-title">—</div>
+      <div id="tour-desc" class="tour-pop-desc">—</div>
+      <div id="tour-status" class="tour-pop-status hidden"></div>
+      <div class="tour-pop-actions">
+        <button id="btn-tour-stop" type="button" class="btn btn-ghost hover-spot" style="font-size:11.5px;"><span data-i18n="tour.finish_early">Пропустить</span></button>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-tour-prev" type="button" class="btn btn-subtle hover-spot"><span data-i18n="tour.prev">Назад</span></button>
+          <button id="btn-tour-next" type="button" class="btn btn-cta hover-sweep hover-spot"><span id="btn-tour-next-label" class="btn-label" data-i18n="tour.next">Далее</span></button>
+        </div>
+      </div>
     </div>
   </div>
 
