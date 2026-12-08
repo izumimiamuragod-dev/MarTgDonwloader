@@ -9,15 +9,18 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.2"
 GITHUB_OWNER = "izumimiamuragod-dev"
 GITHUB_REPO = "MarTgDonwloader"
 GITHUB_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 TAGS_API_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/tags?per_page=5"
+RELEASES_WEB_LATEST = f"{GITHUB_URL}/releases/latest"
+RELEASES_ATOM_URL = f"{GITHUB_URL}/releases.atom"
 
 
 def _tr(lang: str, ru: str, en: str) -> str:
@@ -38,24 +41,104 @@ def is_newer_version(latest: str, current: str = APP_VERSION) -> bool:
     return parse_version(latest) > parse_version(current)
 
 
-def _http_get_json(url: str, timeout: float = 6.0) -> Tuple[int, Any]:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": f"MarTgDonwloader/{APP_VERSION}",
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def _open_url(url: str, headers: Dict[str, str], timeout: float = 6.0):
+    req = urllib.request.Request(url, headers=headers)
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=timeout) as resp:
+        return direct.open(req, timeout=timeout)
+    except urllib.error.HTTPError:
+        raise
+    except Exception:
+        # Retry with default OS/env proxy handler if direct connection failed
+        return urllib.request.build_opener().open(req, timeout=timeout)
+
+
+def _http_get_json(url: str, timeout: float = 6.0) -> Tuple[int, Any]:
+    headers = {
+        "User-Agent": f"MarTgDonwloader/{APP_VERSION}",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        with _open_url(url, headers, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as exc:
         return exc.code, None
 
 
+def _check_github_web_release(timeout: float = 6.0) -> Dict[str, Any]:
+    """Query public github.com release pages & atom feed (avoids api.github.com 403 rate limits)."""
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MarTgDonwloader"}
+    tag = ""
+    rel_url = f"{GITHUB_URL}/releases"
+
+    try:
+        with _open_url(RELEASES_WEB_LATEST, headers, timeout=timeout) as resp:
+            final_url = resp.geturl() or ""
+            m = re.search(r"/releases/tag/([^/?#]+)", final_url)
+            if m:
+                tag = urllib.request.unquote(m.group(1)).strip()
+                rel_url = final_url
+            else:
+                html = resp.read().decode("utf-8", errors="ignore")
+                m2 = re.search(r"/releases/tag/([^\"/?#<>]+)", html)
+                if m2:
+                    tag = urllib.request.unquote(m2.group(1)).strip()
+                    rel_url = f"{GITHUB_URL}/releases/tag/{tag}"
+    except Exception:
+        pass
+
+    if not tag:
+        try:
+            with _open_url(RELEASES_ATOM_URL, headers, timeout=timeout) as resp:
+                xml_txt = resp.read().decode("utf-8", errors="ignore")
+                root = ET.fromstring(xml_txt)
+                for elem in root.iter():
+                    if elem.tag.endswith("entry"):
+                        for ch in elem:
+                            if ch.tag.endswith("link") and ch.attrib.get("href"):
+                                m = re.search(r"/releases/tag/([^/?#]+)", ch.attrib["href"])
+                                if m:
+                                    tag = urllib.request.unquote(m.group(1)).strip()
+                                    rel_url = ch.attrib["href"]
+                                    break
+                        if tag:
+                            break
+        except Exception:
+            pass
+
+    if not tag:
+        return {"ok": False}
+
+    dl_url = ""
+    asset_name = ""
+    try:
+        assets_url = f"{GITHUB_URL}/releases/expanded_assets/{urllib.request.quote(tag)}"
+        with _open_url(assets_url, headers, timeout=timeout) as resp:
+            ahtml = resp.read().decode("utf-8", errors="ignore")
+            matches = re.findall(r'href="([^"]*/releases/download/[^"]+\.exe)"', ahtml, flags=re.IGNORECASE)
+            if matches:
+                chosen = matches[0]
+                for m_href in matches:
+                    if "martgdonwloader" in m_href.lower():
+                        chosen = m_href
+                        break
+                dl_url = chosen if chosen.startswith("http") else f"https://github.com{chosen}"
+                asset_name = dl_url.rsplit("/", 1)[-1]
+    except Exception:
+        pass
+
+    latest_ver = tag.lstrip("vV") or APP_VERSION
+    return {
+        "ok": True,
+        "latest_version": latest_ver,
+        "release_url": rel_url,
+        "download_url": dl_url or f"{GITHUB_URL}/releases/download/{tag}/MarTgDonwloader.exe",
+        "asset_name": asset_name or "MarTgDonwloader.exe",
+    }
+
+
 def check_github_update(timeout: float = 6.0, lang: str = "ru") -> Dict[str, Any]:
-    """Check GitHub Releases (or tags fallback) for a newer version."""
+    """Check GitHub Releases (web endpoint + API fallback) for a newer version without surfacing 403 rate limits."""
     base: Dict[str, Any] = {
         "ok": True,
         "has_update": False,
@@ -69,6 +152,25 @@ def check_github_update(timeout: float = 6.0, lang: str = "ru") -> Dict[str, Any
         "message": _tr(lang, f"Установлена актуальная версия v{APP_VERSION}", f"You are up to date (v{APP_VERSION})"),
     }
     try:
+        # Prefer github.com web release check first (no 60 req/hr 403 rate limit)
+        web_res = _check_github_web_release(timeout=timeout)
+        if web_res.get("ok"):
+            latest_ver = web_res["latest_version"]
+            newer = is_newer_version(latest_ver, APP_VERSION)
+            base.update({
+                "has_update": newer,
+                "latest_version": latest_ver,
+                "release_url": web_res.get("release_url") or base["release_url"],
+                "download_url": web_res.get("download_url") or "",
+                "asset_name": web_res.get("asset_name") or "",
+                "message": (
+                    _tr(lang, f"Доступно обновление: v{latest_ver}", f"Update available: v{latest_ver}")
+                    if newer
+                    else _tr(lang, f"Установлена актуальная версия v{APP_VERSION}", f"You are up to date (v{APP_VERSION})")
+                ),
+            })
+            return base
+
         code, data = _http_get_json(RELEASES_API_URL, timeout=timeout)
         if code == 200 and isinstance(data, dict):
             tag = str(data.get("tag_name") or data.get("name") or APP_VERSION).strip()
@@ -104,7 +206,6 @@ def check_github_update(timeout: float = 6.0, lang: str = "ru") -> Dict[str, Any
             return base
 
         if code == 404:
-            # No GitHub Releases published yet; inspect tags if any
             tcode, tdata = _http_get_json(TAGS_API_URL, timeout=timeout)
             if tcode == 200 and isinstance(tdata, list) and tdata:
                 tag = str(tdata[0].get("name") or APP_VERSION).strip()
@@ -120,6 +221,15 @@ def check_github_update(timeout: float = 6.0, lang: str = "ru") -> Dict[str, Any
                         else _tr(lang, f"Установлена актуальная версия v{APP_VERSION}", f"You are up to date (v{APP_VERSION})")
                     ),
                 })
+            return base
+
+        if code in (403, 429):
+            base["ok"] = False
+            base["message"] = _tr(
+                lang,
+                "GitHub временно ограничил запросы — проверьте релиз позже или откройте GitHub вручную.",
+                "GitHub temporarily rate-limited requests — check again shortly or open GitHub manually.",
+            )
             return base
 
         base["ok"] = False

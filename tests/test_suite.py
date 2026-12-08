@@ -189,8 +189,24 @@ class TestUiAndI18nIntegrity(unittest.TestCase):
         html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
         js = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
 
-        for removed_id in ('id="app-splash"', 'id="sec-speed"', 'id="pulse-card"', "раскладке"):
+        for removed_id in (
+            'id="app-splash"',
+            'id="sec-speed"',
+            'id="pulse-card"',
+            'id="btn-font-refresh"',
+            'id="btn-lang-refresh"',
+            'id="btn-desktop-login"',
+            "раскладке",
+        ):
             self.assertNotIn(removed_id, html)
+
+        self.assertIn('id="btn-check-account"', html)
+        self.assertIn('id="btn-qr-login"', html)
+
+        css = (ROOT / "ui" / "styles.css").read_text(encoding="utf-8")
+        self.assertNotIn("--accent-rgb", css)
+        self.assertNotIn("var(--text-1)", css)
+        self.assertNotIn("var(--text-2)", css)
 
         html_ids = set(re.findall(r'id="([^"]+)"', html))
         # Dynamic IDs generated at runtime in JS are exempted; all static DOM queries must exist in index.html
@@ -202,11 +218,41 @@ class TestUiAndI18nIntegrity(unittest.TestCase):
 
 class TestUpdater(unittest.TestCase):
     def test_version_parsing_and_comparison(self):
+        self.assertEqual(updater.APP_VERSION, "1.1.2")
         self.assertEqual(updater.parse_version("v1.2.3"), (1, 2, 3))
         self.assertTrue(updater.is_newer_version("v1.0.1", "1.0.0"))
-        self.assertTrue(updater.is_newer_version("1.1.0", "1.0.9"))
+        self.assertTrue(updater.is_newer_version("1.1.2", "1.1.0"))
         self.assertFalse(updater.is_newer_version("1.0.0", "1.0.0"))
         self.assertFalse(updater.is_newer_version("0.9.9", "1.0.0"))
+
+    def test_github_403_never_leaks_and_falls_back(self):
+        from unittest import mock
+        with mock.patch.object(updater, "_check_github_web_release", return_value={"ok": False}), \
+             mock.patch.object(updater, "_http_get_json", return_value=(403, None)):
+            res = updater.check_github_update(lang="ru")
+        self.assertFalse(res["ok"])
+        self.assertNotIn("403", res["message"])
+
+        with mock.patch.object(updater, "_check_github_web_release", return_value={
+            "ok": True,
+            "latest_version": "1.2.0",
+            "release_url": "https://github.com/izumimiamuragod-dev/MarTgDonwloader/releases/tag/v1.2.0",
+            "download_url": "https://github.com/izumimiamuragod-dev/MarTgDonwloader/releases/download/v1.2.0/MarTgDonwloader.exe",
+            "asset_name": "MarTgDonwloader.exe",
+        }):
+            res_web = updater.check_github_update(lang="ru")
+        self.assertTrue(res_web["ok"])
+        self.assertTrue(res_web["has_update"])
+        self.assertEqual(res_web["latest_version"], "1.2.0")
+
+
+class TestSessionHelpers(unittest.TestCase):
+    def test_session_auth_error_detection(self):
+        import tdl_backend
+        self.assertTrue(tdl_backend.Api._is_session_auth_error("not authorized. please login first"))
+        self.assertTrue(tdl_backend.Api._is_session_auth_error("AUTH_KEY_UNREGISTERED"))
+        self.assertTrue(tdl_backend.Api._is_session_auth_error("SESSION_REVOKED"))
+        self.assertFalse(tdl_backend.Api._is_session_auth_error("all ok"))
 
 
 class TestStoragePaths(unittest.TestCase):
