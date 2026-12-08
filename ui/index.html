@@ -425,25 +425,25 @@
               <div class="session-info">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <div style="font-weight:600;font-size:13px;" data-i18n="set.session_label">Сессия аккаунта</div>
-                  <span id="session-state-pill" class="status-pill">Доп. сессия не создана</span>
+                  <span id="session-state-pill" class="status-pill">Проверяем сессию...</span>
                 </div>
-                <div id="session-status-desc" class="muted-text">Общая с Telegram Desktop</div>
+                <div id="session-status-desc" class="muted-text">Прямая (общая с Telegram Desktop)</div>
               </div>
               <div class="session-actions">
                 <div id="set-session-cselect" class="cselect">
                   <button type="button" class="cselect-trigger hover-spot">
-                    <span class="cselect-value">Общая с Telegram Desktop</span>
+                    <span class="cselect-value">Прямая (общая с Telegram)</span>
                     <svg class="cselect-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                   </button>
                   <div class="cselect-menu hidden"></div>
                 </div>
-                <button id="btn-desktop-login" class="btn btn-subtle hover-spot">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                  <span data-i18n="set.desktop_btn">Импорт из Telegram Desktop</span>
-                </button>
-                <button id="btn-qr-login" class="btn btn-subtle hover-spot">
+                <button id="btn-qr-login" type="button" class="btn btn-subtle hover-spot hidden">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/></svg>
                   <span data-i18n="set.qr_btn">Вход по QR</span>
+                </button>
+                <button id="btn-check-account" type="button" class="btn btn-subtle hover-spot">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                  <span data-i18n="set.check_account_btn">Проверить аккаунт</span>
                 </button>
               </div>
             </div>
@@ -652,10 +652,9 @@
                   </button>
                   <div class="cselect-menu hidden"></div>
                 </div>
-                <button id="btn-font-refresh" class="btn btn-subtle hover-spot"><span data-i18n="set.font_refresh">Обновить</span></button>
                 <button id="btn-font-folder" class="btn btn-subtle hover-spot"><span data-i18n="set.font_folder">Папка шрифтов</span></button>
               </div>
-              <span class="muted-text" style="font-size:11.5px;" data-i18n="set.font_hint">Поместите .ttf, .otf или .woff2 в папку fonts/. Недостающие символы автоматически берутся из базового шрифта.</span>
+              <span class="muted-text" style="font-size:11.5px;" data-i18n="set.font_hint">Поместите .ttf, .otf или .woff2 в папку fonts/. Список обновляется автоматически, а недостающие символы берутся из базового шрифта.</span>
             </div>
           </div>
 
@@ -670,7 +669,6 @@
                 </button>
                 <div class="cselect-menu hidden"></div>
               </div>
-              <button id="btn-lang-refresh" class="btn btn-subtle hover-spot"><span data-i18n="set.lang_refresh">Обновить языки</span></button>
               <button id="btn-lang-folder" class="btn btn-subtle hover-spot"><span data-i18n="set.lang_folder">Папка языков</span></button>
               <button id="btn-lang-guide" class="btn btn-ghost hover-spot"><span data-i18n="set.lang_guide">Мини-гайд по языкам</span></button>
             </div>
@@ -679,7 +677,7 @@
               <div>1. Нажмите <b>«Папка языков»</b> — откроется папка <code>languages/</code>.</div>
               <div>2. Скопируйте <code>ru.json</code> и переименуйте, например в <code>custom.json</code>.</div>
               <div>3. Внутри измените <code>_meta.code</code>, <code>_meta.name</code> и переведите значения справа от двоеточия (в кодировке UTF-8).</div>
-              <div>4. Нажмите <b>«Обновить языки»</b> — программа сама найдёт новый файл и добавит его в список!</div>
+              <div>4. Новый файл подхватится автоматически — просто откройте список выбора языка!</div>
             </div>
           </div>
 
@@ -827,7 +825,7 @@
           <div id="sec-updates" class="card settings-section">
             <div class="section-head">
               <h2 class="section-title" data-i18n="upd.title">Обновления и GitHub</h2>
-              <span id="upd-current-ver" class="badge-pill mono">v1.0.0</span>
+              <span id="upd-current-ver" class="badge-pill mono">v1.1.2</span>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
               <span id="upd-status-text" class="muted-text" data-i18n="upd.idle">Нажмите «Проверить обновления», чтобы сверить версию с GitHub Releases.</span>
@@ -847,7 +845,6 @@
       <div class="dock-progress-track">
         <div id="dock-progress-fill" class="dock-progress-fill" style="width: 0%;"></div>
       </div>
-
       <div class="dock-content">
         <div class="dock-status-info">
           <div class="dock-line-1">
