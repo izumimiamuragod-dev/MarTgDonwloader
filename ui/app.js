@@ -25,6 +25,9 @@
     cselects: new Map(),
     i18n: { languages: [], dicts: {} },
     fonts: { custom_fonts: [], dir: "" },
+    langsSig: "",
+    fontsSig: "",
+    sessionStatus: { checked: false, checking: false, ok: false, broken: false, session_ns: "default", error: "", detail: "" },
     lastBench: null,
     lastBotRec: null,
     lastDlState: null,
@@ -39,6 +42,7 @@
     chatPickerMode: "chat",
     tourActive: false,
     tourStep: 0,
+    tourDraggedPos: false,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -230,7 +234,7 @@
   }
 
   // ==================== CUSTOM DROPDOWNS ====================
-  function initCustomSelect(id, options, onChange) {
+  function initCustomSelect(id, options, onChange, onBeforeOpen = null) {
     const root = $(`#${id}`);
     if (!root) return null;
     const trigger = root.querySelector(".cselect-trigger");
@@ -279,11 +283,14 @@
       },
     };
 
-    trigger.addEventListener("click", (e) => {
+    trigger.addEventListener("click", async (e) => {
       e.stopPropagation();
       const wasOpen = root.classList.contains("open");
       closeAllMenus();
       if (!wasOpen) {
+        if (onBeforeOpen) {
+          try { await onBeforeOpen(); } catch (_) {}
+        }
         root.classList.add("open");
         menu._ownerSelect = root;
         const tRect = trigger.getBoundingClientRect();
@@ -316,7 +323,7 @@
 
   function getSessionOptions() {
     return [
-      { value: "default", label: t("set.session_default", "Общая с Telegram Desktop") },
+      { value: "default", label: t("set.session_default", "Прямая (общая с Telegram)") },
       { value: "martg", label: t("set.session_martg", "Отдельная независимая сессия (MarTg)") },
     ];
   }
@@ -400,13 +407,21 @@
     document.documentElement.style.setProperty("--font-ui", builtinMap[fid] || builtinMap.inter);
   }
 
-  async function refreshFonts(showMsg = true) {
+  async function refreshFonts(showMsg = false, force = false) {
     if (!api()) return;
-    state.fonts = await api().get_fonts();
+    const res = await api().get_fonts();
+    const newSig = res?.sig || "";
+    if (!force && newSig === state.fontsSig && state.fonts?.custom_fonts?.length === res?.custom_fonts?.length) {
+      return;
+    }
+    state.fontsSig = newSig;
+    state.fonts = res || { custom_fonts: [], dir: "" };
     const cur = state.settings?.ui_font || "inter";
-    state.activeFontId = "";
     state.cselects.get("set-font-cselect")?.setOptions(buildFontOptions(), cur);
-    await applyFont(cur);
+    if (cur.startsWith("file:")) {
+      state.activeFontId = "";
+      await applyFont(cur);
+    }
     if (showMsg) showToast(t("set.font_refreshed", "Список шрифтов обновлён"));
   }
 
@@ -430,33 +445,29 @@
     }
     if (nBots > maxBots) {
       warns.push(tf("swarm.warn_lag_many", { n: nBots, max: maxBots }, `Ботов слишком много (${nBots} при макс. ${maxBots}) — возможны лаги интернета и высокий пинг. Закройте Discord и онлайн-игры.`));
-    } else if (netMbps > 0 && nBots > 2) {
-      const idealBotsByNet = Math.max(2, Math.min(12, Math.ceil(netMbps / 35)));
-      if (netMbps < 45 && nBots > idealBotsByNet + 1) {
-        warns.push(tf("swarm.warn_net_low", { mbps: netMbps, mbs: netMbs, n: nBots, rec: idealBotsByNet }));
-      }
+    } else if (netMbps > 0 && nBots > recBots + 1) {
+      warns.push(tf("swarm.warn_net_low", { mbps: netMbps, mbs: netMbs, n: nBots, rec: recBots }));
     }
-    if (diskMbs > 0 && netMbs > 0 && diskMbs < Math.max(25, netMbs * 0.95) && nBots >= 4) {
+    if (nBots > cpu * 3 && ram <= 8) {
+      warns.push(tf("swarm.warn_cpu_ram", { cpu, ram, n: nBots, rec: Math.max(3, cpu * 2) }));
+    }
+    if (diskMbs > 0 && diskMbs < 35 && nBots > 5) {
       warns.push(tf("swarm.warn_disk_slow", { disk: diskMbs, n: nBots }));
     }
-    if (nBots > 10 && nBots <= maxBots) {
+    if (nBots > 10) {
       warns.push(tf("swarm.warn_flood", { n: nBots }));
     }
 
-    if (!s.swarm_enabled) {
-      box.classList.add("hidden");
-      return;
-    }
-    box.classList.remove("hidden");
+    box.classList.remove("hidden", "ok", "warn");
     if (warns.length > 0) {
-      box.className = "swarm-advisory-box warn";
+      box.classList.add("warn");
       box.innerHTML = warns.map((w) => `<div>⚠ ${escapeHtml(w)}</div>`).join("");
     } else {
+      box.classList.add("ok");
       const mbpsU = isRuLang() ? "Мбит/с" : "Mbps";
       const netTxt = netMbps > 0 ? `${netMbps} ${mbpsU}` : t("set.bench_unmeasured", "не измерен");
-      const diskTxt = diskMbs > 0 ? String(diskMbs) : "—";
-      box.className = "swarm-advisory-box ok";
-      box.textContent = "✓ " + tf("swarm.adv_ok", { n: nBots, net: netTxt, disk: diskTxt, cpu, ram });
+      const diskTxt = diskMbs > 0 ? `${diskMbs}` : "—";
+      box.textContent = `✓ ${tf("swarm.adv_ok", { n: nBots, net: netTxt, disk: diskTxt, cpu, ram })}`;
     }
   }
 
@@ -465,11 +476,13 @@
     if (!api()) return;
     const data = await api().get_init_state();
     state.settings = data.settings;
-    state.presets = data.presets || {};
+    state.presets = data.presets;
     state.history = data.history || [];
     state.sysInfo = data.sys_info || state.sysInfo;
     state.i18n = data.i18n || { languages: [], dicts: {} };
     state.fonts = data.fonts || { custom_fonts: [], dir: "" };
+    state.langsSig = data.i18n?.sig || "";
+    state.fontsSig = data.fonts?.sig || "";
 
     $("#tdl-error-pill").classList.toggle("hidden", !!data.tdl_exists);
 
@@ -477,17 +490,24 @@
     initCustomSelect(
       "set-lang-cselect",
       buildLangOptions(),
-      (val) => patchSettings({ language: val })
+      (val) => patchSettings({ language: val }),
+      () => refreshLanguages(false)
     );
     initCustomSelect(
       "set-session-cselect",
       getSessionOptions(),
-      (val) => {
-        if (val === "martg" && !state.sysInfo.has_independent_session) {
-          openQrModal();
-        } else {
-          patchSettings({ session_ns: val });
-        }
+      async (val) => {
+        state.sessionStatus = {
+          checked: false,
+          checking: false,
+          ok: false,
+          broken: false,
+          session_ns: val,
+          error: "",
+          detail: "",
+        };
+        await patchSettings({ session_ns: val });
+        checkSessionAccount(true);
       }
     );
     initCustomSelect(
@@ -515,14 +535,16 @@
     initCustomSelect(
       "set-font-cselect",
       buildFontOptions(),
-      (val) => patchSettings({ ui_font: val })
+      (val) => patchSettings({ ui_font: val }),
+      () => refreshFonts(false)
     );
 
     applySettingsToUI();
     renderHistory();
     renderSpeedSparkline();
-    if ($("#upd-current-ver")) $("#upd-current-ver").textContent = `v${data.app_version || "1.0.0"}`;
+    if ($("#upd-current-ver")) $("#upd-current-ver").textContent = `v${data.app_version || "1.1.2"}`;
     setTimeout(() => checkAppUpdates(true), 2500);
+    setTimeout(() => checkSessionAccount(true), 320);
     bindEvents();
     if (!state.settings?.onboarding_dismissed) {
       setTimeout(() => openTourWelcome(), 420);
@@ -589,32 +611,130 @@
     }
   }
 
+  function markSessionBroken(reason = "") {
+    const ns = state.settings?.session_ns || "default";
+    state.sessionStatus = {
+      checked: true,
+      checking: false,
+      ok: false,
+      broken: true,
+      session_ns: ns,
+      error: t("set.sess_none", "Нет активной сессии"),
+      detail: reason || "",
+    };
+    updateSessionStatusUI();
+    refreshTourState();
+  }
+
+  async function checkSessionAccount(silent = false) {
+    if (!api()) return;
+    const ns = state.settings?.session_ns || "default";
+    state.sessionStatus = {
+      ...state.sessionStatus,
+      checking: true,
+      session_ns: ns,
+    };
+    updateSessionStatusUI();
+    try {
+      const res = await api().check_session_auth(ns);
+      if (res?.sys_info) state.sysInfo = res.sys_info;
+      const isOk = !!(res && res.ok && res.authorized);
+      state.sessionStatus = {
+        checked: true,
+        checking: false,
+        ok: isOk,
+        broken: !!(res && res.broken),
+        session_ns: res?.session_ns || ns,
+        error: res?.error || "",
+        detail: res?.detail || res?.message || "",
+      };
+      updateSessionStatusUI();
+      refreshTourState();
+      if (!silent) {
+        if (isOk) {
+          showToast(res.message || t("set.check_account_ok", "Доступ к аккаунту подтверждён"));
+        } else {
+          showToast(res?.error || t("set.sess_none", "Нет активной сессии"));
+        }
+      }
+    } catch (_) {
+      state.sessionStatus = {
+        checked: true,
+        checking: false,
+        ok: false,
+        broken: true,
+        session_ns: ns,
+        error: t("set.sess_none", "Нет активной сессии"),
+        detail: "",
+      };
+      updateSessionStatusUI();
+      if (!silent) showToast(t("set.sess_none", "Нет активной сессии"));
+    }
+  }
+
   function updateSessionStatusUI() {
     const s = state.settings;
     if (!s) return;
-    const isIndep = (s.session_ns || "default") === "martg";
+    const ns = s.session_ns || "default";
+    const isIndep = ns === "martg";
     const hasIndep = !!state.sysInfo?.has_independent_session;
+    const hasShared = !!state.sysInfo?.has_default_session;
+    const hasDb = isIndep ? hasIndep : hasShared;
+    const st = state.sessionStatus || {};
+    const stForCurrent = (st.session_ns || ns) === ns;
+
     const pill = $("#session-state-pill");
     const desc = $("#session-status-desc");
-    if (pill) {
-      if (isIndep) {
-        pill.textContent = t("set.sess_indep_active", "Доп. сессия активна");
-        pill.className = "status-pill ok";
-      } else if (hasIndep) {
-        pill.textContent = t("set.sess_indep_ready", "Доп. сессия создана (готова)");
-        pill.className = "status-pill ok";
-      } else {
-        pill.textContent = t("set.sess_indep_missing", "Доп. сессия не создана");
-        pill.className = "status-pill";
+    const qrBtn = $("#btn-qr-login");
+    const checkBtn = $("#btn-check-account");
+
+    // In shared mode: hide login button, show only "Проверить аккаунт".
+    // In independent mode: show "Вход по QR" and "Проверить аккаунт".
+    if (qrBtn) qrBtn.classList.toggle("hidden", !isIndep);
+    if (checkBtn) {
+      checkBtn.disabled = !!(st.checking && stForCurrent) || !!state.isDownloading;
+      const lbl = checkBtn.querySelector("span");
+      if (lbl) {
+        lbl.textContent = (st.checking && stForCurrent)
+          ? t("set.check_account_running", "Проверяем...")
+          : t("set.check_account_btn", "Проверить аккаунт");
       }
     }
-    if (desc) {
-      if (isIndep) {
-        desc.textContent = t("set.sess_detail_active", "Используется отдельная сессия MarTg — сбоев при открытом Telegram Desktop нет.");
-      } else if (hasIndep) {
-        desc.textContent = t("set.sess_detail_shared_has_indep", "Сейчас используется общая с Telegram Desktop. Дополнительная сессия уже создана и готова к переключению.");
+
+    const isChecking = !!(st.checking && stForCurrent);
+    const isVerifiedOk = stForCurrent && st.checked ? !!st.ok : hasDb;
+
+    if (pill) {
+      if (isChecking) {
+        pill.textContent = t("set.sess_checking", "Проверяем сессию...");
+        pill.className = "status-pill";
+      } else if (!isVerifiedOk || !hasDb) {
+        pill.textContent = t("set.sess_none", "Нет активной сессии");
+        pill.className = "status-pill err";
+      } else if (isIndep) {
+        pill.textContent = t("set.sess_active_indep", "Сессия активна • Отдельная (MarTg)");
+        pill.className = "status-pill ok";
       } else {
-        desc.textContent = t("set.sess_detail_shared_none", "Сейчас используется общая с Telegram Desktop. Дополнительной сессии пока нет — создайте её через «Вход по QR» или «Импорт».");
+        pill.textContent = t("set.sess_active_shared", "Сессия активна • Прямая (общая)");
+        pill.className = "status-pill ok";
+      }
+    }
+
+    if (desc) {
+      if (isChecking) {
+        desc.textContent = t("set.sess_desc_checking", "Проверяем доступ к серверам Telegram...");
+      } else if (!hasDb || !isVerifiedOk) {
+        if (stForCurrent && st.broken && st.detail) {
+          desc.textContent = st.detail;
+        } else if (isIndep) {
+          desc.textContent = t("set.sess_desc_missing_indep", "Отдельная сессия MarTg не подключена или сброшена. Нажмите «Вход по QR» для авторизации.");
+        } else {
+          desc.textContent = t("set.sess_desc_missing_shared", "Общая сессия Telegram (tdl) не найдена или сброшена. Проверьте аккаунт или переключитесь на «Отдельную» для входа по QR.");
+        }
+      } else if (isIndep) {
+        desc.textContent = t("set.sess_desc_active_indep", "Используется отдельная сессия MarTg — без конфликтов с открытым Telegram Desktop.");
+      } else {
+        desc.textContent = t("set.sess_desc_active_shared", "Используется прямая (общая) сессия Telegram. При одновременной работе в Desktop возможны блокировки файла.");
       }
     }
   }
@@ -766,6 +886,10 @@
       }
     });
     if (tabName === "details") renderSpeedSparkline();
+    if (tabName === "settings") {
+      refreshFonts(false);
+      refreshLanguages(false);
+    }
   }
 
   function updateZenMode() {
@@ -860,51 +984,44 @@
       const checked = state.checkedIds.has(it.id);
       const row = document.createElement("div");
       row.className = `file-row${checked ? " checked" : ""}`;
-      row.dataset.id = String(it.id);
+      row.innerHTML = `
+        <span class="custom-chk">${CHECK_SVG}</span>
+        <div class="file-name-wrap">
+          <div class="file-name" title="${escapeHtml(it.file)}">${escapeHtml(it.file)}</div>
+          ${it.text ? `<div class="file-caption">${escapeHtml(it.text)}</div>` : ""}
+        </div>
+        ${it.group ? `<button type="button" class="group-tag hover-spot" data-group="${escapeHtml(it.group)}" title="${escapeHtml(t("files.group_tip", "Выбрать всю группу архива / альбома"))}">${escapeHtml(it.group)}</button>` : "<span></span>"}
+        <span class="file-size mono">${it.size > 0 ? formatSize(it.size) : "—"}</span>
+        <span class="disk-badge ${it.on_disk ? "done" : "ready"}">${it.on_disk ? escapeHtml(t("files.on_disk", "На диске")) : escapeHtml(t("files.ready", "К загрузке"))}</span>
+      `;
 
-      const chkBox = document.createElement("span");
-      chkBox.className = "custom-chk";
-      chkBox.innerHTML = CHECK_SVG;
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".group-tag")) return;
+        if (state.checkedIds.has(it.id)) {
+          state.checkedIds.delete(it.id);
+          row.classList.remove("checked");
+        } else {
+          state.checkedIds.add(it.id);
+          row.classList.add("checked");
+        }
+        updateSummaryAndWarnings();
+      });
 
-      const nameWrap = document.createElement("div");
-      nameWrap.className = "file-name-wrap";
-      const nameEl = document.createElement("div");
-      nameEl.className = "file-name";
-      nameEl.textContent = it.file;
-      nameEl.title = it.file;
-      nameWrap.appendChild(nameEl);
-      if (it.text) {
-        const cap = document.createElement("div");
-        cap.className = "file-caption";
-        cap.textContent = it.text;
-        cap.title = it.text;
-        nameWrap.appendChild(cap);
-      }
-
-      const grpEl = document.createElement("div");
-      if (it.group) {
-        const tag = document.createElement("button");
-        tag.type = "button";
-        tag.className = "group-tag hover-spot";
-        tag.textContent = it.group_type === "archive" ? tf("files.archive_tag", { name: it.group }, `Архив ${it.group}`) : it.group;
-        tag.title = t("files.group_tip", "Выбрать или снять всю группу");
-        tag.addEventListener("click", (e) => {
+      const grpBtn = row.querySelector(".group-tag");
+      if (grpBtn) {
+        grpBtn.addEventListener("click", (e) => {
           e.stopPropagation();
-          toggleGroupCheck(it.group);
+          const gName = grpBtn.dataset.group;
+          const mates = state.items.filter((x) => x.group === gName);
+          const allChecked = mates.every((x) => state.checkedIds.has(x.id));
+          mates.forEach((x) => {
+            if (allChecked) state.checkedIds.delete(x.id);
+            else state.checkedIds.add(x.id);
+          });
+          renderFiles();
         });
-        grpEl.appendChild(tag);
       }
 
-      const sizeEl = document.createElement("div");
-      sizeEl.className = "file-size mono";
-      sizeEl.textContent = formatSize(it.size);
-
-      const diskEl = document.createElement("div");
-      diskEl.className = `disk-badge ${it.on_disk ? "done" : "ready"}`;
-      diskEl.textContent = it.on_disk ? t("files.on_disk", "На диске") : t("files.ready", "Готов");
-
-      row.append(chkBox, nameWrap, grpEl, sizeEl, diskEl);
-      row.addEventListener("click", () => toggleItemCheck(it.id, !state.checkedIds.has(it.id)));
       frag.appendChild(row);
     });
 
@@ -913,79 +1030,33 @@
     updateSummaryAndWarnings();
   }
 
-  function toggleItemCheck(id, checked) {
-    if (checked) state.checkedIds.add(id);
-    else state.checkedIds.delete(id);
-    renderFiles();
-  }
-
-  function toggleGroupCheck(groupName) {
-    const groupItems = state.items.filter((i) => i.group === groupName);
-    const allChecked = groupItems.every((i) => state.checkedIds.has(i.id));
-    groupItems.forEach((i) => {
-      if (allChecked) state.checkedIds.delete(i.id);
-      else state.checkedIds.add(i.id);
-    });
-    renderFiles();
-  }
-
   function updateSummaryAndWarnings() {
-    const totalBytes = state.items.reduce((acc, i) => acc + (i.size || 0), 0);
     const selected = state.items.filter((i) => state.checkedIds.has(i.id));
     const selBytes = selected.reduce((acc, i) => acc + (i.size || 0), 0);
 
     $("#files-summary").textContent = tf("files.summary_fmt", {
-      total: state.items.length,
-      total_size: formatSize(totalBytes),
+      tot: state.items.length,
       sel: selected.length,
-      sel_size: formatSize(selBytes),
-    }, `Всего: ${state.items.length} (${formatSize(totalBytes)})  •  Выбрано: ${selected.length} (${formatSize(selBytes)})`);
-
-    const warnEl = $("#archive-warning");
-    const selectedGroups = new Map();
-    selected.forEach((it) => {
-      if (it.group_type === "archive" && it.group) {
-        if (!selectedGroups.has(it.group)) selectedGroups.set(it.group, []);
-        selectedGroups.get(it.group).push(it.file);
-      }
+      size: formatSize(selBytes),
     });
 
-    const warnings = [];
-    selectedGroups.forEach((files, grp) => {
-      const nums = [];
-      let prefix = ".z";
-      files.forEach((f) => {
-        const m = f.toLowerCase().match(/\.(z|r)(\d{2,3})$/);
-        if (m) {
-          prefix = `.${m[1]}`;
-          nums.push(Number(m[2]));
-        } else {
-          const m2 = f.toLowerCase().match(/\.(\d{3})$/);
-          if (m2) {
-            prefix = ".";
-            nums.push(Number(m2[1]));
-          }
+    const selectedGroups = new Set(selected.filter((x) => x.group_type === "archive" && x.group).map((x) => x.group));
+    const missingNames = [];
+    selectedGroups.forEach((g) => {
+      state.items.forEach((x) => {
+        if (x.group === g && !state.checkedIds.has(x.id)) {
+          missingNames.push(x.file);
         }
       });
-      if (nums.length >= 2) {
-        const maxN = Math.max(...nums);
-        const setN = new Set(nums);
-        const missing = [];
-        for (let k = 1; k <= maxN; k++) {
-          if (!setN.has(k)) {
-            const padLen = maxN >= 100 || prefix === "." ? 3 : 2;
-            missing.push(`${prefix}${String(k).padStart(padLen, "0")}`);
-          }
-        }
-        if (missing.length > 0) {
-          const shown = missing.slice(0, 6).join(", ") + (missing.length > 6 ? ` ${tf("files.and_more", { n: missing.length - 6 })}` : "");
-          warnings.push(tf("files.missing_parts", { grp, list: shown }));
-        }
-      }
     });
 
-    if (warnings.length > 0) {
-      warnEl.textContent = "⚠ " + warnings.join("  •  ");
+    const warnEl = $("#archive-warning");
+    if (missingNames.length > 0) {
+      warnEl.textContent = tf("files.missing_parts_fmt", {
+        n: missingNames.length,
+        names: missingNames.slice(0, 4).join(", "),
+        more: missingNames.length > 4 ? "…" : "",
+      });
       warnEl.classList.remove("hidden");
     } else {
       warnEl.classList.add("hidden");
@@ -1045,6 +1116,7 @@
     try {
       const res = await api().export_messages(mode, chatId, count);
       if (!res.ok) {
+        if (res.session_broken) markSessionBroken(res.error);
         showToast(res.error || t("files.fetch_err", "Ошибка получения списка"));
         $("#files-summary").textContent = res.error || t("files.fetch_fail", "Не удалось загрузить список");
         return;
@@ -1083,6 +1155,7 @@
     $("#chat-modal-list").innerHTML = "";
     const res = await api().list_chats();
     if (!res.ok) {
+      if (res.session_broken) markSessionBroken(res.error);
       $("#chat-modal-status").textContent = res.error || t("modal.chats_err", "Ошибка загрузки чатов");
       return;
     }
@@ -1155,6 +1228,15 @@
     if (res.ok) {
       clearInterval(state.qrPollTimer);
       state.sysInfo = res.sys_info || state.sysInfo;
+      state.sessionStatus = {
+        checked: true,
+        checking: false,
+        ok: true,
+        broken: false,
+        session_ns: "martg",
+        error: "",
+        detail: "",
+      };
       state.settings = (await api().get_init_state()).settings;
       state.chatsCache = [];
       if (accRow) accRow.classList.add("hidden");
@@ -1269,11 +1351,21 @@
     if (st.done) {
       clearInterval(state.qrPollTimer);
       state.sysInfo.has_independent_session = true;
+      state.sessionStatus = {
+        checked: true,
+        checking: false,
+        ok: true,
+        broken: false,
+        session_ns: "martg",
+        error: "",
+        detail: "",
+      };
       state.settings = (await api().get_init_state()).settings;
       state.chatsCache = [];
       applySettingsToUI();
       $("#modal-qr").classList.add("hidden");
       showToast(t("modal.qr_done", "Независимая сессия Telegram подключена"));
+      refreshTourState();
     } else if (st.error) {
       clearInterval(state.qrPollTimer);
       $("#qr-status-text").textContent = `${t("status.error", "Ошибка")}: ${st.error}`;
@@ -1352,82 +1444,67 @@
   }
 
   async function startDownload() {
-    if (state.isDownloading) return;
+    if (state.isDownloading) {
+      showToast(t("dock.stop_first", "Сначала остановите текущую загрузку"));
+      return;
+    }
+
     const mode = state.settings?.last_source_mode || "saved";
-    let payload;
+    let payload = null;
     if (mode === "links") {
-      const lines = $("#links-input").value
-        .split(/\r?\n/)
-        .map((x) => x.trim())
-        .filter((x) => x.startsWith("http://") || x.startsWith("https://") || x.startsWith("t.me/"));
-      if (lines.length === 0) {
+      const links = $("#links-input").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (links.length === 0) {
         showToast(t("dock.need_links", "Вставьте хотя бы одну ссылку t.me/..."));
         return;
       }
-      payload = { mode: "links", links: lines };
-      await launchDownloadPayload(payload);
-      return;
-    }
-
-    const selectedIds = Array.from(state.checkedIds);
-    if (selectedIds.length === 0) {
-      showToast(t("dock.need_files", "Отметьте файлы для скачивания"));
-      return;
-    }
-    const chatId = $("#chat-id-input").value.trim();
-    payload = {
-      mode,
-      chat_id: chatId,
-      selected_ids: selectedIds,
-    };
-
-    try {
-      const arcCheck = await api().inspect_selected_archives(mode, chatId, selectedIds);
-      if (arcCheck && arcCheck.has_archives) {
-        openArchivePromptModal(payload, arcCheck);
+      payload = { mode: "links", links };
+    } else {
+      const selectedIds = Array.from(state.checkedIds);
+      if (selectedIds.length === 0) {
+        showToast(t("dock.need_files", "Отметьте файлы для скачивания"));
         return;
       }
-    } catch (_) {}
+      payload = { mode, chat_id: $("#chat-id-input").value.trim(), selected_ids: selectedIds };
+
+      const check = await api().inspect_selected_archives(mode, payload.chat_id, selectedIds);
+      if (check && check.has_archives) {
+        openArchivePromptModal(payload, check);
+        return;
+      }
+    }
 
     await launchDownloadPayload(payload);
   }
 
   function renderSpeedSparkline() {
-    const cutoff = Date.now() - 90000;
-    const samples = (state.speedHistory || [])
-      .map((s) => (typeof s === "number" ? { spd: s, ts: Date.now() } : s))
-      .filter((s) => s.ts >= cutoff);
-    state.speedHistory = samples;
-    const winPeak = samples.length ? Math.max(...samples.map((s) => s.spd)) : 0;
-    const absPeak = Math.max(Number(state.sessionPeakBps || 0), winPeak);
-    const peakEl = $("#sparkline-peak");
-    if (peakEl) {
-      peakEl.textContent = absPeak > 0 ? `${t("det.spark_peak", "Пик")}: ${formatSpeed(absPeak)}` : `${t("det.spark_peak", "Пик")}: —`;
-    }
     const linePath = $("#spark-line-path");
     const fillPath = $("#spark-fill-path");
+    const peakEl = $("#sparkline-peak");
     if (!linePath || !fillPath) return;
-    if (samples.length < 2 || winPeak <= 0) {
+
+    const pts = state.speedHistory;
+    if (pts.length < 2) {
+      linePath.setAttribute("d", "M0,44 L360,44");
+      fillPath.setAttribute("d", "M0,44 L360,44 L360,48 L0,48 Z");
+      if (peakEl) peakEl.textContent = `${t("det.spark_peak", "Пик")}: —`;
       state.lastSparkPts = [];
-      linePath.setAttribute("d", "M 0 44 L 360 44");
-      fillPath.setAttribute("d", "");
       hideSparkHover();
       return;
     }
-    const W = 360;
-    const H = 46;
-    const padTop = 5;
-    const usableH = H - padTop - 2;
-    const pts = samples.map((item, idx) => {
-      const x = (idx / Math.max(1, samples.length - 1)) * W;
-      const y = padTop + usableH * (1 - Math.max(0, item.spd) / winPeak);
-      return { x, y, spd: item.spd, ts: item.ts };
+    const w = 360;
+    const h = 44;
+    const winPeak = Math.max(1024, ...pts.map((p) => p.spd || 0));
+    const absPeak = Math.max(Number(state.sessionPeakBps || 0), winPeak);
+    if (peakEl) peakEl.textContent = `${t("det.spark_peak", "Пик")}: ${formatSpeed(absPeak)}`;
+    const coords = pts.map((p, i) => {
+      const x = (i / (pts.length - 1)) * w;
+      const y = h - 4 - ((p.spd || 0) / winPeak) * (h - 9);
+      return { x, y, spd: p.spd || 0, ts: p.ts || Date.now() };
     });
-    state.lastSparkPts = pts;
-    const dLine = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
-    const dFill = `${dLine} L ${W} ${H} L 0 ${H} Z`;
-    linePath.setAttribute("d", dLine);
-    fillPath.setAttribute("d", dFill);
+    state.lastSparkPts = coords;
+    const d = coords.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+    linePath.setAttribute("d", d);
+    fillPath.setAttribute("d", `${d} L${w},48 L0,48 Z`);
   }
 
   function hideSparkHover() {
@@ -1529,6 +1606,9 @@
       if (st.stopped) {
         $("#details-badge").classList.add("hidden");
         updateActionButtonLabel();
+      }
+      if (st.session_broken) {
+        markSessionBroken(st.message);
       }
       showToast(st.message);
     }
@@ -2086,21 +2166,17 @@
   function eventMatchesCombo(e, combo) {
     if (!combo) return false;
     const tokens = combo.split("+").map((x) => x.trim().toLowerCase()).filter(Boolean);
-    if (!tokens.length) return false;
-    const needCtrl = tokens.includes("ctrl");
-    const needAlt = tokens.includes("alt");
-    const needShift = tokens.includes("shift");
-    if (!!e.ctrlKey !== needCtrl || !!e.altKey !== needAlt || !!e.shiftKey !== needShift) return false;
-    const keyTok = tokens.find((x) => x !== "ctrl" && x !== "alt" && x !== "shift") || "";
-    const curLbl = codeToKeyLabel(e.code).toLowerCase();
-    if (curLbl === keyTok) return true;
-    if (keyTok === "=" && (e.code === "Equal" || e.code === "NumpadAdd")) return true;
-    if (keyTok === "-" && (e.code === "Minus" || e.code === "NumpadSubtract")) return true;
-    if (keyTok === "0" && (e.code === "Digit0" || e.code === "Numpad0")) return true;
-    return false;
+    if (tokens.length === 0) return false;
+    const wantCtrl = tokens.includes("ctrl");
+    const wantShift = tokens.includes("shift");
+    const wantAlt = tokens.includes("alt");
+    if (e.ctrlKey !== wantCtrl || e.shiftKey !== wantShift || e.altKey !== wantAlt) return false;
+    const mainKey = tokens.filter((t) => t !== "ctrl" && t !== "shift" && t !== "alt")[0];
+    if (!mainKey) return false;
+    return codeToKeyLabel(e.code).toLowerCase() === mainKey;
   }
 
-  function renderComboBadges(combo) {
+  function formatKbdBadges(combo) {
     if (!combo) return "";
     return combo.split("+").map((p) => `<kbd class="cmd-kbd mono">${escapeHtml(p)}</kbd>`).join(`<span class="muted-text" style="font-size:10px;">+</span>`);
   }
@@ -2108,60 +2184,58 @@
   function renderHotkeysCheatSheet() {
     const grid = $(".hotkeys-grid");
     if (!grid) return;
-    const cmds = getCommands().filter((c) => c.kbd);
-    grid.innerHTML = cmds.map((c) => `<div class="hk-row"><span>${escapeHtml(c.label)}</span><kbd>${escapeHtml(c.kbd.replaceAll("+", " + "))}</kbd></div>`).join("");
+    const rows = getCommands().filter((c) => c.kbd);
+    grid.innerHTML = rows.map((c) => `
+      <div class="hk-row">
+        <span>${escapeHtml(c.label)}</span>
+        <div style="display:flex;align-items:center;gap:4px;">${formatKbdBadges(c.kbd)}</div>
+      </div>
+    `).join("");
   }
 
   function openCmdPalette() {
     state.capturingCmdId = null;
     $("#modal-cmd").classList.remove("hidden");
-    const inp = $("#cmd-input");
-    inp.value = "";
-    inp.focus();
+    $("#cmd-input").value = "";
     renderCmdList("");
+    $("#cmd-input").focus();
   }
 
   function renderCmdList(query) {
     const q = query.trim().toLowerCase();
-    const list = $("#cmd-list");
-    list.innerHTML = "";
-    const cmds = getCommands().filter((c) => !q || c.label.toLowerCase().includes(q) || c.kbd.toLowerCase().includes(q));
-    cmds.forEach((c, idx) => {
-      const row = document.createElement("div");
+    const list = getCommands().filter((c) => !q || `${c.label} ${c.kbd}`.toLowerCase().includes(q));
+    const el = $("#cmd-list");
+    el.innerHTML = "";
+    list.forEach((c) => {
       const isCap = state.capturingCmdId === c.id;
-      row.className = `cmd-item hover-spot${idx === 0 && !isCap ? " active" : ""}${isCap ? " capturing" : ""}`;
-      row.innerHTML = `
+      const item = document.createElement("div");
+      item.className = `cmd-item hover-spot${isCap ? " capturing" : ""}`;
+      item.innerHTML = `
         <div class="cmd-item-main">
           <span class="cmd-label">${escapeHtml(c.label)}</span>
           <div class="cmd-right">
-            ${renderComboBadges(c.kbd)}
+            ${c.kbd ? `<span style="display:inline-flex;align-items:center;gap:3px;">${formatKbdBadges(c.kbd)}</span>` : ""}
             <button type="button" class="cmd-edit-btn hover-spot" title="${escapeHtml(t("cmd.edit_hk_tip", "ПКМ или карандаш — назначить клавиши"))}">${PENCIL_SVG}</button>
           </div>
         </div>
-        <div class="cmd-capture-bar mono">${escapeHtml(t("cmd.hk_capture", "Нажмите комбинацию клавиш... (Esc — отмена, Backspace — сброс)"))}</div>
+        <div class="cmd-capture-bar">${escapeHtml(t("cmd.hk_capture", "Нажмите комбинацию клавиш... (Esc — отмена, Backspace — сброс)"))}</div>
       `;
-      const startCapture = (e) => {
-        e.preventDefault();
+      item.querySelector(".cmd-edit-btn").addEventListener("click", (e) => {
         e.stopPropagation();
-        state.capturingCmdId = state.capturingCmdId === c.id ? null : c.id;
+        state.capturingCmdId = isCap ? null : c.id;
         renderCmdList($("#cmd-input").value);
-        // Trigger transition neatly after paint
-        if (state.capturingCmdId) {
-          requestAnimationFrame(() => {
-            const capEl = Array.from(list.children).find((el) => el.dataset.cmdId === c.id);
-            if (capEl) capEl.classList.add("capturing");
-          });
-        }
-      };
-      row.dataset.cmdId = c.id;
-      row.querySelector(".cmd-edit-btn").addEventListener("click", startCapture);
-      row.addEventListener("contextmenu", startCapture);
-      row.addEventListener("click", () => {
+      });
+      item.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        state.capturingCmdId = isCap ? null : c.id;
+        renderCmdList($("#cmd-input").value);
+      });
+      item.addEventListener("click", () => {
         if (state.capturingCmdId) return;
         $("#modal-cmd").classList.add("hidden");
         c.run();
       });
-      list.appendChild(row);
+      el.appendChild(item);
     });
   }
 
@@ -2216,17 +2290,19 @@
   }
 
   function tf(key, vars = {}, fallback = "") {
-    let str = t(key, fallback || key);
-    Object.entries(vars).forEach(([k, v]) => {
+    let str = t(key, fallback);
+    for (const [k, v] of Object.entries(vars)) {
       str = str.replaceAll(`{${k}}`, String(v));
-    });
+    }
     return str;
   }
 
   function applyLanguage(code) {
     const dicts = state.i18n?.dicts || {};
-    const cur = dicts[code] || {};
+    const cur = dicts[code] || dicts["ru"] || {};
     const ru = dicts["ru"] || {};
+    document.documentElement.lang = code || "ru";
+
     $$("[data-i18n]").forEach((el) => {
       const k = el.dataset.i18n;
       const val = cur[k] ?? ru[k];
@@ -2272,8 +2348,15 @@
     renderSpeedSparkline();
   }
 
-  async function refreshLanguages(showMsg = true) {
-    state.i18n = await api().get_languages();
+  async function refreshLanguages(showMsg = false, force = false) {
+    if (!api()) return;
+    const res = await api().get_languages();
+    const newSig = res?.sig || "";
+    if (!force && newSig === state.langsSig && (state.i18n?.languages || []).length === (res?.languages || []).length) {
+      return;
+    }
+    state.langsSig = newSig;
+    state.i18n = res || { languages: [], dicts: {} };
     const cur = state.settings?.language || "ru";
     state.cselects.get("set-lang-cselect")?.setOptions(buildLangOptions(), cur);
     applyLanguage(cur);
@@ -2320,9 +2403,45 @@
     $("#win-close").addEventListener("click", () => api().window_close());
 
     $$(".nav-pill").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
-    $$(".seg-btn").forEach((b) => b.addEventListener("click", () => setSourceMode(b.dataset.mode)));
-    $("#tab-downloads").addEventListener("scroll", updateZenMode);
-    $("#tab-details")?.addEventListener("scroll", updateZenMode);
+    $$(".seg-btn").forEach((b) => b.addEventListener("click", () => setSourceMode(b.dataset.mode, true)));
+
+    // Tab 1 & Tab 2 Zen scroll tracking
+    $("#tab-downloads").addEventListener("scroll", updateZenMode, { passive: true });
+    $("#tab-details").addEventListener("scroll", updateZenMode, { passive: true });
+
+    // Custom SVG steppers + smooth wheel support (no instant snap while typing)
+    $$("[data-step-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inp = $(`#${btn.dataset.stepTarget}`);
+        if (!inp) return;
+        const step = Number(btn.dataset.step || 1);
+        const min = Number(inp.min || 0);
+        const max = Number(inp.max || 99999);
+        const next = Math.max(min, Math.min(max, (Number(inp.value) || min) + step));
+        inp.value = next;
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
+
+    $$(".custom-stepper input[type='number']").forEach((inp) => {
+      const box = inp.closest(".custom-stepper");
+      let wheelT = null;
+      inp.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const min = Number(inp.min || 0);
+        const max = Number(inp.max || 99999);
+        const step = inp.id === "custom-count-input" ? 10 : 1;
+        const dir = e.deltaY < 0 ? 1 : -1;
+        const next = Math.max(min, Math.min(max, (Number(inp.value) || min) + dir * step));
+        inp.value = next;
+        if (box) {
+          box.classList.add("scrolling");
+          clearTimeout(wheelT);
+          wheelT = setTimeout(() => box.classList.remove("scrolling"), 500);
+        }
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      }, { passive: false });
+    });
 
     $("#btn-pick-folder").addEventListener("click", pickFolder);
     $("#btn-set-browse").addEventListener("click", pickFolder);
@@ -2330,53 +2449,21 @@
 
     $$(".count-presets .chip-btn").forEach((b) => {
       b.addEventListener("click", () => {
-        $("#custom-count-input").value = b.dataset.count;
-        syncCountPresetButtons(b.dataset.count);
+        const val = Number(b.dataset.count);
+        $("#custom-count-input").value = val;
+        syncCountPresetButtons(val);
+        patchSettings({ last_export_count: val });
       });
     });
-    $("#custom-count-input").addEventListener("input", (e) => syncCountPresetButtons(e.target.value));
-
-    $$(".stepper-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = $(`#${btn.dataset.stepTarget}`);
-        if (!target || target.disabled) return;
-        const step = Number(btn.dataset.step) || 1;
-        const min = target.min !== "" ? Number(target.min) : 0;
-        const max = target.max !== "" ? Number(target.max) : 9999;
-        const next = Math.max(min, Math.min(max, (Number(target.value) || 0) + step));
-        target.value = next;
-        target.dispatchEvent(new Event("input", { bubbles: true }));
-        target.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+    $("#custom-count-input").addEventListener("change", (e) => {
+      const val = Math.max(1, Math.min(5000, Number(e.target.value) || 50));
+      e.target.value = val;
+      syncCountPresetButtons(val);
+      patchSettings({ last_export_count: val });
     });
 
-    // Reveal stepper arrows smoothly on mouse-wheel scroll and adjust count
-    $$(".custom-stepper").forEach((wrap) => {
-      let scrollRevealTimer = null;
-      wrap.addEventListener(
-        "wheel",
-        (e) => {
-          const inp = wrap.querySelector("input");
-          if (!inp || inp.disabled) return;
-          e.preventDefault();
-          wrap.classList.add("scrolling");
-          clearTimeout(scrollRevealTimer);
-          scrollRevealTimer = setTimeout(() => wrap.classList.remove("scrolling"), 1200);
-
-          const upBtn = wrap.querySelector('.stepper-btn[data-step]');
-          const stepAbs = Math.abs(Number(upBtn?.dataset.step) || 1);
-          const delta = e.deltaY < 0 ? stepAbs : -stepAbs;
-          const min = inp.min !== "" ? Number(inp.min) : 0;
-          const max = inp.max !== "" ? Number(inp.max) : 9999;
-          const next = Math.max(min, Math.min(max, (Number(inp.value) || 0) + delta));
-          if (next !== Number(inp.value)) {
-            inp.value = next;
-            inp.dispatchEvent(new Event("input", { bubbles: true }));
-            inp.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-        },
-        { passive: false }
-      );
+    $("#chat-id-input").addEventListener("change", (e) => {
+      patchSettings({ last_chat_id: e.target.value.trim(), last_chat_name: "" });
     });
 
     $("#btn-my-chats").addEventListener("click", () => openChatsModal("chat"));
@@ -2385,9 +2472,9 @@
     $("#btn-refresh-chats").addEventListener("click", loadChatsList);
     $("#chat-modal-search").addEventListener("input", renderChatsModal);
 
-    $("#btn-qr-login").addEventListener("click", openQrModal);
-    $("#btn-desktop-login").addEventListener("click", () => importDesktopSession(""));
-    $("#btn-qr-import-desktop").addEventListener("click", () => importDesktopSession(""));
+    $("#btn-qr-login")?.addEventListener("click", openQrModal);
+    $("#btn-check-account")?.addEventListener("click", () => checkSessionAccount(false));
+    $("#btn-qr-import-desktop")?.addEventListener("click", () => importDesktopSession(""));
     $("#btn-close-qr").addEventListener("click", () => {
       clearInterval(state.qrPollTimer);
       api().cancel_qr_login();
@@ -2712,11 +2799,21 @@
     });
 
     $$(".gfx-card").forEach((b) => b.addEventListener("click", () => patchSettings({ graphics_mode: b.dataset.gfx })));
-    $("#btn-font-refresh")?.addEventListener("click", () => refreshFonts(true));
     $("#btn-font-folder")?.addEventListener("click", () => api().open_fonts_folder());
-    $("#btn-lang-refresh").addEventListener("click", () => refreshLanguages(true));
     $("#btn-lang-folder").addEventListener("click", () => api().open_languages_folder());
     $("#btn-lang-guide").addEventListener("click", () => $("#lang-guide-box").classList.toggle("hidden"));
+
+    // Auto-refresh custom fonts & languages seamlessly without manual buttons
+    window.addEventListener("focus", () => {
+      refreshFonts(false);
+      refreshLanguages(false);
+    });
+    setInterval(() => {
+      if (state.currentTab === "settings" && !state.isSleeping) {
+        refreshFonts(false);
+        refreshLanguages(false);
+      }
+    }, 2500);
     $("#set-auto-heal").addEventListener("change", (e) => patchSettings({ auto_heal_stall: e.target.checked }));
     $("#set-realtime-opt")?.addEventListener("change", (e) => patchSettings({ realtime_speed_opt: e.target.checked }));
     $("#set-subfolder").addEventListener("change", (e) => patchSettings({ subfolder_by_source: e.target.checked }));
@@ -2744,8 +2841,17 @@
       else stopTour();
     });
     window.addEventListener("resize", () => {
-      if (state.tourActive) positionTourOverlay();
+      if (state.tourActive) positionTourOverlay(state.tourDraggedPos);
     });
+    let tourScrollRaf = 0;
+    document.addEventListener("scroll", () => {
+      if (!state.tourActive || tourScrollRaf) return;
+      tourScrollRaf = requestAnimationFrame(() => {
+        tourScrollRaf = 0;
+        if (state.tourActive) positionTourOverlay(true);
+      });
+    }, true);
+    setupTourPopoverDrag();
     $("#cmd-input").addEventListener("input", (e) => renderCmdList(e.target.value));
     $("#modal-cmd").addEventListener("click", (e) => {
       if (e.target === $("#modal-cmd")) $("#modal-cmd").classList.add("hidden");
@@ -2824,11 +2930,16 @@
         required: true,
         title: ru ? "1. Сессия Telegram" : "1. Telegram Session",
         desc: ru
-          ? "Подключите отдельную сессию через «Импорт из Telegram Desktop» или «Вход по QR», чтобы скачивание не мешало работе Telegram Desktop (или оставьте общую, если она уже работает)."
-          : "Link an independent session via «Import from Telegram Desktop» or «QR Login» so downloads never conflict with Telegram Desktop.",
-        checkDone: () => !!(state.sysInfo?.has_independent_session || state.sysInfo?.has_default_session),
-        doneText: ru ? "✓ Сессия подключена — можно переходить дальше" : "✓ Session ready — you can proceed",
-        waitText: ru ? "⏳ Нажмите «Импорт из Telegram Desktop» или «Вход по QR»" : "⏳ Click «Import from Telegram Desktop» or «QR Login»",
+          ? "Выберите тип сессии (прямая общая или отдельная MarTg). Для прямой нажмите «Проверить аккаунт», для отдельной — «Вход по QR»."
+          : "Choose your session mode (direct shared or independent MarTg). Click «Check account» for direct or «QR Login» for independent.",
+        checkDone: () => {
+          const ns = state.settings?.session_ns || "default";
+          const st = state.sessionStatus || {};
+          if (st.checked && (st.session_ns || ns) === ns) return !!st.ok;
+          return !!(ns === "martg" ? state.sysInfo?.has_independent_session : state.sysInfo?.has_default_session);
+        },
+        doneText: ru ? "✓ Сессия активна — можно переходить дальше" : "✓ Session active — you can proceed",
+        waitText: ru ? "⏳ Нажмите «Проверить аккаунт» или войдите через «Вход по QR»" : "⏳ Click «Check account» or sign in via «QR Login»",
       },
       {
         tab: "settings",
@@ -2887,6 +2998,44 @@
     ];
   }
 
+  function setupTourPopoverDrag() {
+    const pop = $("#tour-popover");
+    if (!pop || pop.dataset.dragBound) return;
+    pop.dataset.dragBound = "1";
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    pop.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest("button, a, input, label, select, textarea")) return;
+      const r = pop.getBoundingClientRect();
+      dragging = true;
+      state.tourDraggedPos = true;
+      offsetX = e.clientX - r.left;
+      offsetY = e.clientY - r.top;
+      pop.classList.add("dragging");
+      e.preventDefault();
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const r = pop.getBoundingClientRect();
+      const maxX = Math.max(8, window.innerWidth - r.width - 8);
+      const maxY = Math.max(8, window.innerHeight - r.height - 8);
+      const nx = Math.max(8, Math.min(maxX, e.clientX - offsetX));
+      const ny = Math.max(8, Math.min(maxY, e.clientY - offsetY));
+      pop.style.left = `${Math.round(nx)}px`;
+      pop.style.top = `${Math.round(ny)}px`;
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      pop.classList.remove("dragging");
+    });
+  }
+
   function openTourWelcome() {
     if ($("#chk-tour-dismiss")) $("#chk-tour-dismiss").checked = !!state.settings?.onboarding_dismissed;
     $("#modal-tour-welcome")?.classList.remove("hidden");
@@ -2904,6 +3053,7 @@
 
   function startTour() {
     state.tourActive = true;
+    state.tourDraggedPos = false;
     const layer = $("#tour-layer");
     if (layer) {
       layer.classList.remove("hidden");
@@ -2914,6 +3064,7 @@
 
   function stopTour() {
     state.tourActive = false;
+    state.tourDraggedPos = false;
     const layer = $("#tour-layer");
     if (layer) {
       layer.classList.remove("visible");
@@ -2936,7 +3087,7 @@
       if (targetEl) {
         targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
       }
-      setTimeout(positionTourOverlay, 240);
+      setTimeout(() => positionTourOverlay(state.tourDraggedPos), 240);
     }, 80);
     refreshTourState();
   }
@@ -2983,10 +3134,10 @@
     if (nextBtn) {
       nextBtn.disabled = !!(step.required && !isDone);
     }
-    positionTourOverlay();
+    positionTourOverlay(state.tourDraggedPos);
   }
 
-  function positionTourOverlay() {
+  function positionTourOverlay(keepUserPos = false) {
     if (!state.tourActive) return;
     const steps = getTourSteps();
     const step = steps[state.tourStep];
@@ -3008,6 +3159,16 @@
     spot.style.height = `${Math.round(Math.max(32, sh))}px`;
 
     const pRect = pop.getBoundingClientRect();
+    if (keepUserPos && state.tourDraggedPos && pop.style.left && pop.style.top) {
+      const curL = parseFloat(pop.style.left) || 12;
+      const curT = parseFloat(pop.style.top) || 12;
+      const maxX = Math.max(8, window.innerWidth - pRect.width - 8);
+      const maxY = Math.max(8, window.innerHeight - pRect.height - 8);
+      pop.style.left = `${Math.round(Math.max(8, Math.min(maxX, curL)))}px`;
+      pop.style.top = `${Math.round(Math.max(8, Math.min(maxY, curT)))}px`;
+      return;
+    }
+
     const gap = 14;
     let pTop = sy + sh + gap;
     if (pTop + pRect.height > window.innerHeight - 12) {
