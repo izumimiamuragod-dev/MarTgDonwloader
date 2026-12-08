@@ -36,6 +36,9 @@
     pendingUnpackItem: null,
     capturingCmdId: null,
     portaledMenus: [],
+    chatPickerMode: "chat",
+    tourActive: false,
+    tourStep: 0,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -521,6 +524,9 @@
     if ($("#upd-current-ver")) $("#upd-current-ver").textContent = `v${data.app_version || "1.0.0"}`;
     setTimeout(() => checkAppUpdates(true), 2500);
     bindEvents();
+    if (!state.settings?.onboarding_dismissed) {
+      setTimeout(() => openTourWelcome(), 420);
+    }
   }
 
   async function runSwarmRecommend() {
@@ -1047,13 +1053,21 @@
       state.checkedIds.clear();
       renderFiles();
       showToast(tf("files.loaded_toast", { n: state.items.length }));
+      refreshTourState();
     } finally {
       btn.disabled = false;
       btn.querySelector(".btn-label").textContent = t("src.fetch", "Загрузить список");
     }
   }
 
-  async function openChatsModal() {
+  async function openChatsModal(pickerMode = "chat") {
+    state.chatPickerMode = pickerMode === "swarm" ? "swarm" : "chat";
+    const titleEl = $("#modal-chats .modal-head h3");
+    if (titleEl) {
+      titleEl.textContent = state.chatPickerMode === "swarm"
+        ? t("modal.swarm_groups_title", "Выбор группы-буфера")
+        : t("modal.chats_title", "Выбор чата или канала");
+    }
     $("#modal-chats").classList.remove("hidden");
     $("#chat-modal-search").value = "";
     $("#chat-modal-search").focus();
@@ -1077,11 +1091,23 @@
     renderChatsModal();
   }
 
+  function formatSwarmChatId(c) {
+    const raw = String(c.id || "").trim();
+    if (!raw || raw.startsWith("-")) return raw;
+    const tp = String(c.type || "").toLowerCase();
+    if (tp.includes("group") && !tp.includes("super")) return `-${raw}`;
+    return `-100${raw}`;
+  }
+
   function renderChatsModal() {
     const q = $("#chat-modal-search").value.trim().toLowerCase();
     const listEl = $("#chat-modal-list");
     listEl.innerHTML = "";
-    const filtered = state.chatsCache.filter((c) => {
+    let filtered = state.chatsCache.filter((c) => {
+      if (state.chatPickerMode === "swarm") {
+        const tp = String(c.type || "").toLowerCase();
+        if (!tp.includes("group") && !tp.includes("channel")) return false;
+      }
       if (!q) return true;
       return `${c.name} ${c.id} ${c.username} ${c.type}`.toLowerCase().includes(q);
     });
@@ -1097,31 +1123,61 @@
         <span class="chat-pick-id mono muted-text">${escapeHtml(c.id)}</span>
       `;
       row.addEventListener("click", async () => {
+        if (state.chatPickerMode === "swarm") {
+          const gid = formatSwarmChatId(c);
+          if ($("#set-swarm-group")) $("#set-swarm-group").value = gid;
+          await patchSettings({ swarm_group_invite: gid, swarm_group_id: gid });
+          $("#modal-chats").classList.add("hidden");
+          showToast(tf("modal.swarm_group_picked", { name: c.name }, `Выбрана группа для роя: ${c.name}`));
+          refreshTourState();
+          return;
+        }
         $("#chat-id-input").value = c.id;
         await patchSettings({ last_chat_id: c.id, last_chat_name: c.name });
         $("#modal-chats").classList.add("hidden");
         showToast(tf("modal.chat_picked", { name: c.name }));
+        refreshTourState();
       });
       listEl.appendChild(row);
     });
   }
 
   // ==================== QR LOGIN & DESKTOP BYPASS ====================
-  async function importDesktopSession() {
+  async function importDesktopSession(userId = "") {
     const passEl = $("#desktop-passcode-input");
     const passcode = passEl ? passEl.value : "";
+    const accRow = $("#desktop-accounts-row");
+    const accList = $("#desktop-accounts-list");
+    if (accRow && !userId) accRow.classList.add("hidden");
     showToast(t("set.desktop_importing", "Импортируем сессию из Telegram Desktop..."));
     $("#qr-status-text").textContent = t("set.desktop_importing", "Импортируем сессию из Telegram Desktop...");
-    const res = await api().import_desktop_session(passcode);
+    const res = await api().import_desktop_session(passcode, userId || "");
     if (res.ok) {
       clearInterval(state.qrPollTimer);
       state.sysInfo = res.sys_info || state.sysInfo;
       state.settings = (await api().get_init_state()).settings;
       state.chatsCache = [];
+      if (accRow) accRow.classList.add("hidden");
       applySettingsToUI();
       $("#modal-qr").classList.add("hidden");
       showToast(t("set.desktop_done", "Сессия успешно импортирована из Telegram Desktop!"));
+      refreshTourState();
       return;
+    }
+    if (res.needs_user_choice && Array.isArray(res.accounts) && res.accounts.length > 0) {
+      $("#modal-qr").classList.remove("hidden");
+      if (accRow && accList) {
+        accList.innerHTML = "";
+        res.accounts.forEach((uid) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip-btn hover-spot mono";
+          btn.textContent = `ID: ${uid}`;
+          btn.addEventListener("click", () => importDesktopSession(uid));
+          accList.appendChild(btn);
+        });
+        accRow.classList.remove("hidden");
+      }
     }
     if (res.needs_passcode) {
       $("#modal-qr").classList.remove("hidden");
@@ -2323,14 +2379,15 @@
       );
     });
 
-    $("#btn-my-chats").addEventListener("click", openChatsModal);
+    $("#btn-my-chats").addEventListener("click", () => openChatsModal("chat"));
+    $("#btn-pick-swarm-group")?.addEventListener("click", () => openChatsModal("swarm"));
     $("#btn-close-chats").addEventListener("click", () => $("#modal-chats").classList.add("hidden"));
     $("#btn-refresh-chats").addEventListener("click", loadChatsList);
     $("#chat-modal-search").addEventListener("input", renderChatsModal);
 
     $("#btn-qr-login").addEventListener("click", openQrModal);
-    $("#btn-desktop-login").addEventListener("click", importDesktopSession);
-    $("#btn-qr-import-desktop").addEventListener("click", importDesktopSession);
+    $("#btn-desktop-login").addEventListener("click", () => importDesktopSession(""));
+    $("#btn-qr-import-desktop").addEventListener("click", () => importDesktopSession(""));
     $("#btn-close-qr").addEventListener("click", () => {
       clearInterval(state.qrPollTimer);
       api().cancel_qr_login();
@@ -2670,6 +2727,25 @@
     $("#set-sound-finish").addEventListener("change", (e) => patchSettings({ sound_on_finish: e.target.checked }));
 
     $("#btn-cmd-palette").addEventListener("click", openCmdPalette);
+    $("#btn-open-guide")?.addEventListener("click", openTourWelcome);
+    $("#btn-close-tour-welcome")?.addEventListener("click", () => closeTourWelcome(false));
+    $("#btn-tour-skip")?.addEventListener("click", () => closeTourWelcome(false));
+    $("#btn-tour-start")?.addEventListener("click", () => {
+      closeTourWelcome(true);
+      startTour();
+    });
+    $("#btn-tour-stop")?.addEventListener("click", stopTour);
+    $("#btn-tour-prev")?.addEventListener("click", () => {
+      if (state.tourStep > 0) renderTourStep(state.tourStep - 1);
+    });
+    $("#btn-tour-next")?.addEventListener("click", () => {
+      const steps = getTourSteps();
+      if (state.tourStep < steps.length - 1) renderTourStep(state.tourStep + 1);
+      else stopTour();
+    });
+    window.addEventListener("resize", () => {
+      if (state.tourActive) positionTourOverlay();
+    });
     $("#cmd-input").addEventListener("input", (e) => renderCmdList(e.target.value));
     $("#modal-cmd").addEventListener("click", (e) => {
       if (e.target === $("#modal-cmd")) $("#modal-cmd").classList.add("hidden");
@@ -2736,6 +2812,210 @@
         }
       }
     });
+  }
+
+  // ==================== INTERACTIVE GUIDE TOUR ====================
+  function getTourSteps() {
+    const ru = isRuLang();
+    return [
+      {
+        tab: "settings",
+        target: ".session-box",
+        required: true,
+        title: ru ? "1. Сессия Telegram" : "1. Telegram Session",
+        desc: ru
+          ? "Подключите отдельную сессию через «Импорт из Telegram Desktop» или «Вход по QR», чтобы скачивание не мешало работе Telegram Desktop (или оставьте общую, если она уже работает)."
+          : "Link an independent session via «Import from Telegram Desktop» or «QR Login» so downloads never conflict with Telegram Desktop.",
+        checkDone: () => !!(state.sysInfo?.has_independent_session || state.sysInfo?.has_default_session),
+        doneText: ru ? "✓ Сессия подключена — можно переходить дальше" : "✓ Session ready — you can proceed",
+        waitText: ru ? "⏳ Нажмите «Импорт из Telegram Desktop» или «Вход по QR»" : "⏳ Click «Import from Telegram Desktop» or «QR Login»",
+      },
+      {
+        tab: "settings",
+        target: ".proxy-actions-row",
+        required: false,
+        title: ru ? "2. Прокси (по желанию)" : "2. Proxy (Optional)",
+        desc: ru
+          ? "Если Telegram замедляется провайдером, нажмите «Найти прокси» — программа сама проверит активный прокси на ПК. Если прокси не нужен, просто нажмите «Далее»."
+          : "If Telegram is throttled, click «Find proxy» to scan active proxies on your PC. Otherwise click Next.",
+        checkDone: () => (state.settings?.proxy_mode || "none") !== "none",
+        doneText: ru ? "✓ Прокси настроен" : "✓ Proxy configured",
+      },
+      {
+        tab: "settings",
+        target: ".swarm-settings-box",
+        required: false,
+        title: ru ? "3. Рой ботов и группа" : "3. Bot Swarm & Group",
+        desc: ru
+          ? "Для максимальной скорости укажите токены 2+ ботов, выберите группу кнопкой «Выбрать группу» и нажмите «Проверить рой и права». Можно пропустить и нажать «Далее»."
+          : "For maximum speed, add 2+ bot tokens, pick a buffer group via «Pick group», and click «Check swarm & rights». Optional.",
+        checkDone: () => !!(state.settings?.swarm_bots?.length >= 2 && (state.settings?.swarm_group_id || state.settings?.swarm_group_invite)),
+        doneText: ru ? "✓ Рой ботов и группа настроены" : "✓ Swarm bots & group configured",
+      },
+      {
+        tab: "downloads",
+        target: ".folder-bar",
+        required: false,
+        title: ru ? "4. Папка сохранения" : "4. Download Folder",
+        desc: ru
+          ? "Выберите папку, куда сохранять скачанные файлы и распакованные архивы. По умолчанию всё складывается в AppData\\Local\\MarLanLan\\MarTgDonwloader\\downloads."
+          : "Choose where files and extracted archives are saved.",
+        checkDone: () => true,
+      },
+      {
+        tab: "downloads",
+        target: ".source-card",
+        required: true,
+        title: ru ? "5. Источник и список файлов" : "5. Source & File List",
+        desc: ru
+          ? "Выберите источник («Избранное», «Чат / Канал» или «По ссылкам») и нажмите «Загрузить список», чтобы увидеть файлы."
+          : "Pick a source («Saved», «Chat / Channel», or «By Links») and click «Load list».",
+        checkDone: () => (state.items && state.items.length > 0) || (state.settings?.last_source_mode === "links"),
+        doneText: ru ? "✓ Список готов — можно выбирать файлы" : "✓ File list ready",
+        waitText: ru ? "⏳ Нажмите «Загрузить список» (или выберите «По ссылкам»)" : "⏳ Click «Load list» (or switch to «By Links»)",
+      },
+      {
+        tab: "downloads",
+        target: "#btn-start-dl",
+        required: false,
+        title: ru ? "6. Запуск скачивания" : "6. Start Download",
+        desc: ru
+          ? "Отметьте файлы галочками и нажмите «Скачать». Во вкладке «Подробнее» отображается график скорости, работа каждого бота и распаковка архивов!"
+          : "Check the files you need and click «Download». Track live bot progress and archive extraction in «Details».",
+        checkDone: () => true,
+      },
+    ];
+  }
+
+  function openTourWelcome() {
+    if ($("#chk-tour-dismiss")) $("#chk-tour-dismiss").checked = !!state.settings?.onboarding_dismissed;
+    $("#modal-tour-welcome")?.classList.remove("hidden");
+  }
+
+  async function closeTourWelcome(fromStart = false) {
+    $("#modal-tour-welcome")?.classList.add("hidden");
+    const dismiss = !!$("#chk-tour-dismiss")?.checked;
+    if (dismiss !== !!state.settings?.onboarding_dismissed) {
+      await patchSettings({ onboarding_dismissed: dismiss });
+    } else if (!fromStart && dismiss) {
+      await patchSettings({ onboarding_dismissed: true });
+    }
+  }
+
+  function startTour() {
+    state.tourActive = true;
+    const layer = $("#tour-layer");
+    if (layer) {
+      layer.classList.remove("hidden");
+      requestAnimationFrame(() => layer.classList.add("visible"));
+    }
+    renderTourStep(0);
+  }
+
+  function stopTour() {
+    state.tourActive = false;
+    const layer = $("#tour-layer");
+    if (layer) {
+      layer.classList.remove("visible");
+      setTimeout(() => {
+        if (!state.tourActive) layer.classList.add("hidden");
+      }, 280);
+    }
+  }
+
+  function renderTourStep(idx) {
+    const steps = getTourSteps();
+    const clamped = Math.max(0, Math.min(steps.length - 1, idx));
+    state.tourStep = clamped;
+    const step = steps[clamped];
+    if (step.tab && state.currentTab !== step.tab) {
+      switchTab(step.tab);
+    }
+    setTimeout(() => {
+      const targetEl = document.querySelector(step.target);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      setTimeout(positionTourOverlay, 240);
+    }, 80);
+    refreshTourState();
+  }
+
+  function refreshTourState() {
+    if (!state.tourActive) return;
+    const steps = getTourSteps();
+    const step = steps[state.tourStep];
+    if (!step) return;
+    const isLast = state.tourStep === steps.length - 1;
+    const isDone = !!step.checkDone?.();
+
+    if ($("#tour-step-badge")) {
+      $("#tour-step-badge").textContent = tf("tour.step_fmt", { cur: state.tourStep + 1, tot: steps.length }, `Шаг ${state.tourStep + 1} / ${steps.length}`);
+    }
+    if ($("#tour-req-badge")) {
+      $("#tour-req-badge").textContent = step.required
+        ? t("tour.req_badge", "Обязательно")
+        : t("tour.opt_badge", "По желанию");
+      $("#tour-req-badge").className = `status-pill ${step.required ? (isDone ? "ok" : "warn") : ""}`;
+    }
+    if ($("#tour-title")) $("#tour-title").textContent = step.title;
+    if ($("#tour-desc")) $("#tour-desc").textContent = step.desc;
+
+    const stEl = $("#tour-status");
+    if (stEl) {
+      if (isDone && step.doneText) {
+        stEl.textContent = step.doneText;
+        stEl.className = "tour-pop-status done";
+      } else if (step.required && !isDone && step.waitText) {
+        stEl.textContent = step.waitText;
+        stEl.className = "tour-pop-status";
+      } else {
+        stEl.className = "tour-pop-status hidden";
+      }
+    }
+
+    if ($("#btn-tour-prev")) $("#btn-tour-prev").disabled = state.tourStep === 0;
+    const nextBtn = $("#btn-tour-next");
+    const nextLbl = $("#btn-tour-next-label");
+    if (nextLbl) {
+      nextLbl.textContent = isLast ? t("tour.done_btn", "Завершить") : t("tour.next", "Далее");
+    }
+    if (nextBtn) {
+      nextBtn.disabled = !!(step.required && !isDone);
+    }
+    positionTourOverlay();
+  }
+
+  function positionTourOverlay() {
+    if (!state.tourActive) return;
+    const steps = getTourSteps();
+    const step = steps[state.tourStep];
+    const targetEl = step ? document.querySelector(step.target) : null;
+    const spot = $("#tour-spotlight");
+    const pop = $("#tour-popover");
+    if (!spot || !pop || !targetEl) return;
+
+    const r = targetEl.getBoundingClientRect();
+    const pad = 8;
+    const sx = Math.max(4, r.left - pad);
+    const sy = Math.max(4, r.top - pad);
+    const sw = Math.min(window.innerWidth - sx - 4, r.width + pad * 2);
+    const sh = Math.min(window.innerHeight - sy - 4, r.height + pad * 2);
+
+    spot.style.left = `${Math.round(sx)}px`;
+    spot.style.top = `${Math.round(sy)}px`;
+    spot.style.width = `${Math.round(Math.max(40, sw))}px`;
+    spot.style.height = `${Math.round(Math.max(32, sh))}px`;
+
+    const pRect = pop.getBoundingClientRect();
+    const gap = 14;
+    let pTop = sy + sh + gap;
+    if (pTop + pRect.height > window.innerHeight - 12) {
+      pTop = Math.max(12, sy - pRect.height - gap);
+    }
+    let pLeft = Math.max(12, Math.min(window.innerWidth - pRect.width - 12, sx));
+    pop.style.top = `${Math.round(pTop)}px`;
+    pop.style.left = `${Math.round(pLeft)}px`;
   }
 
   if (window.pywebview) {
