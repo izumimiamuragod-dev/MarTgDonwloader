@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sys
 from dataclasses import asdict, dataclass, field
@@ -9,12 +10,14 @@ from typing import Dict, List
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 APP_DIR = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent
+LOCAL_APPDATA_DIR = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+USER_DATA_ROOT = (LOCAL_APPDATA_DIR / "MarLanLan" / "MarTgDonwloader") if IS_FROZEN else APP_DIR
 
-DATA_DIR = APP_DIR / "app_data"
+DATA_DIR = USER_DATA_ROOT / "app_data"
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"
 BOT_SESSIONS_DIR = DATA_DIR / "bot_sessions"
-LANGUAGES_DIR = APP_DIR / "languages"
-FONTS_DIR = APP_DIR / "fonts"
+LANGUAGES_DIR = USER_DATA_ROOT / "languages"
+FONTS_DIR = USER_DATA_ROOT / "fonts"
 BUNDLED_LANGUAGES_DIR = BUNDLE_DIR / "languages"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 HISTORY_FILE = DATA_DIR / "history.json"
@@ -30,8 +33,8 @@ SPEED_PRESETS: Dict[str, Dict[str, int]] = {
 
 @dataclass
 class AppSettings:
-    download_dir: str = str(APP_DIR / "downloads")
-    recent_dirs: List[str] = field(default_factory=lambda: [str(APP_DIR / "downloads")])
+    download_dir: str = str(USER_DATA_ROOT / "downloads")
+    recent_dirs: List[str] = field(default_factory=lambda: [str(USER_DATA_ROOT / "downloads")])
     subfolder_by_source: bool = False
     speed_preset: str = "fast"  # quiet | balanced | fast | turbo | custom
     threads: int = 8

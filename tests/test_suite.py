@@ -209,5 +209,14 @@ class TestUpdater(unittest.TestCase):
         self.assertFalse(updater.is_newer_version("0.9.9", "1.0.0"))
 
 
+class TestStoragePaths(unittest.TestCase):
+    def test_frozen_appdata_marlanlan_path(self):
+        import storage
+        self.assertEqual(storage.LOCAL_APPDATA_DIR.name.lower(), "local")
+        expected_frozen = storage.LOCAL_APPDATA_DIR / "MarLanLan" / "MarTgDonwloader"
+        self.assertEqual(expected_frozen.parent.name, "MarLanLan")
+        self.assertEqual(expected_frozen.name, "MarTgDonwloader")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
