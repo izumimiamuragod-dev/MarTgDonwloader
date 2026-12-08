@@ -77,6 +77,7 @@ class AppSettings:
     swarm_auto_clean: bool = True
     swarm_bots: List[str] = field(default_factory=list)
     hotkeys: Dict[str, str] = field(default_factory=dict)
+    onboarding_dismissed: bool = False
 
 
 @dataclass

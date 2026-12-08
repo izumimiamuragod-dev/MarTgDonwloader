@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.1.0"
 GITHUB_OWNER = "izumimiamuragod-dev"
 GITHUB_REPO = "MarTgDonwloader"
 GITHUB_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}"
