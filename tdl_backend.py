@@ -974,7 +974,7 @@ class Api:
         return {"ok": False, "error": "Не распознан формат ссылки прокси"}
 
     def detect_tg_ws_proxy(self) -> Dict[str, Any]:
-        return auto_detect_proxy(self.settings.proxy_secret or "", self.settings.language or "ru")
+        return auto_detect_proxy("", self.settings.language or "ru")
 
     def _tr(self, ru: str, en: str) -> str:
         return ru if (self.settings.language or "ru") == "ru" else en
@@ -1246,13 +1246,14 @@ class Api:
                 )
         return proc
 
-    def import_desktop_session(self, passcode: str = "") -> Dict[str, Any]:
-        """Import authorization directly from local Telegram Desktop (tdata) without QR scanning."""
+    def import_desktop_session(self, passcode: str = "", user_id: str = "") -> Dict[str, Any]:
+        """Import authorization directly from local Telegram Desktop (tdata), supporting multi-account selection."""
+        lang = self.settings.language or "ru"
         if not TDL_EXE.exists():
-            return {"ok": False, "error": "Модуль загрузки не найден"}
+            return {"ok": False, "error": self._tr("Модуль загрузки не найден", "Downloader engine not found")}
         with self._lock:
             if self._dl_state.get("active"):
-                return {"ok": False, "error": "Сначала остановите текущую загрузку."}
+                return {"ok": False, "error": self._tr("Сначала остановите текущую загрузку.", "Stop the active download first.")}
 
         self.cancel_qr_login()
         cmd = [str(TDL_EXE), "login", "-T", "desktop"] + self._base_ns_flags("martg")
@@ -1263,21 +1264,82 @@ class Api:
             if proxy_url:
                 cmd.extend(["--proxy", proxy_url])
         except Exception as exc:
-            return {"ok": False, "error": translate_error(str(exc))}
+            return {"ok": False, "error": translate_error(str(exc), lang)}
 
+        proc: Optional[ConPtyProcess] = None
+        chosen_uid = str(user_id or "").strip()
         try:
             with self._db_lock:
-                proc = self._run_tdl_short(cmd, timeout=30)
-            combined = clean_ansi((proc.stderr or "") + "\n" + (proc.stdout or ""))
+                proc = ConPtyProcess(cmd, env=self._clean_subprocess_env(), cols=120, rows=40)
+                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                buf = ""
+                sent_choice = False
+                deadline = time.time() + 30.0
+
+                while time.time() < deadline:
+                    chunk = proc.read_chunk(4096)
+                    if not chunk:
+                        break
+                    buf += decoder.decode(chunk, final=False)
+                    clean = ANSI_RE.sub("", buf)
+                    low = clean.lower()
+
+                    if "choose a user id" in low and not sent_choice:
+                        # Give tdl a brief moment to print all user IDs in the list
+                        time.sleep(0.18)
+                        extra = proc.read_chunk(4096)
+                        if extra:
+                            buf += decoder.decode(extra, final=False)
+                            clean = ANSI_RE.sub("", buf)
+                        idx_prompt = clean.lower().rfind("choose a user id")
+                        tail_txt = clean[idx_prompt:]
+                        accounts = list(dict.fromkeys(re.findall(r"\b(\d{5,15})\b", tail_txt)))
+                        if not chosen_uid:
+                            proc.terminate()
+                            return {
+                                "ok": False,
+                                "needs_user_choice": True,
+                                "accounts": accounts,
+                                "error": self._tr(
+                                    "В Telegram Desktop найдено несколько аккаунтов. Выберите нужный ID:",
+                                    "Multiple accounts found in Telegram Desktop. Choose a user ID:",
+                                ),
+                            }
+                        proc.write_input(chosen_uid.encode("utf-8"))
+                        time.sleep(0.12)
+                        proc.write_input(b"\r")
+                        sent_choice = True
+                        buf = ""
+                        continue
+
+                    if "enter passcode" in low:
+                        proc.terminate()
+                        return {
+                            "ok": False,
+                            "needs_passcode": True,
+                            "error": self._tr(
+                                "Telegram Desktop защищён локальным код-паролем. Введите его ниже.",
+                                "Telegram Desktop is locked with a local passcode. Enter it below.",
+                            ),
+                        }
+
+                rc = proc.wait(3000)
+            combined = clean_ansi(buf)
             low = combined.lower()
             if "passcode" in low and ("incorrect" in low or "invalid" in low or "required" in low or "empty" in low):
                 return {"ok": False, "needs_passcode": True, "error": self._tr("Telegram Desktop защищён локальным код-паролем. Введите его ниже.", "Telegram Desktop is locked with a local passcode. Enter it below.")}
-            if proc.returncode != 0:
-                return {"ok": False, "error": translate_error(combined or f"Import failed ({proc.returncode})", self.settings.language or "ru")}
+            if rc != 0:
+                return {"ok": False, "error": translate_error(combined or f"Import failed ({rc})", lang)}
             self.save_settings_data({"session_ns": "martg"})
             return {"ok": True, "sys_info": self.get_system_info()}
         except Exception as exc:
-            return {"ok": False, "error": translate_error(str(exc), self.settings.language or "ru")}
+            return {"ok": False, "error": translate_error(str(exc), lang)}
+        finally:
+            if proc:
+                try:
+                    proc.close()
+                except Exception:
+                    pass
 
     # --- Independent QR Session Login (ConPTY + Separate BoltDB + Active Proxy) ---
     @staticmethod
