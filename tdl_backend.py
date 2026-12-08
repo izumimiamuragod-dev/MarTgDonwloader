@@ -478,9 +478,11 @@ class Api:
         LANGUAGES_DIR.mkdir(parents=True, exist_ok=True)
         langs: List[Dict[str, str]] = []
         dicts: Dict[str, Dict[str, str]] = {}
+        sig_parts: List[str] = []
 
         for fp in sorted(LANGUAGES_DIR.glob("*.json")):
             try:
+                st = fp.stat()
                 raw = json.loads(fp.read_text(encoding="utf-8-sig"))
                 if not isinstance(raw, dict):
                     continue
@@ -490,6 +492,7 @@ class Api:
                 flat = {k: str(v) for k, v in raw.items() if k != "_meta" and isinstance(v, (str, int, float))}
                 langs.append({"code": code, "name": name, "file": fp.name})
                 dicts[code] = flat
+                sig_parts.append(f"{fp.name}:{int(st.st_mtime_ns)}:{st.st_size}")
             except Exception:
                 continue
 
@@ -497,6 +500,7 @@ class Api:
             "languages": langs,
             "dicts": dicts,
             "dir": str(LANGUAGES_DIR),
+            "sig": "|".join(sig_parts),
         }
 
     def open_languages_folder(self) -> bool:
@@ -509,15 +513,21 @@ class Api:
         FONTS_DIR.mkdir(parents=True, exist_ok=True)
         exts = {".ttf", ".otf", ".woff", ".woff2"}
         custom: List[Dict[str, str]] = []
+        sig_parts: List[str] = []
         for fp in sorted(FONTS_DIR.iterdir(), key=lambda p: p.name.lower()):
             if fp.is_file() and fp.suffix.lower() in exts:
+                try:
+                    st = fp.stat()
+                    sig_parts.append(f"{fp.name}:{int(st.st_mtime_ns)}:{st.st_size}")
+                except OSError:
+                    pass
                 custom.append({
                     "id": f"file:{fp.name}",
                     "name": fp.stem,
                     "file": fp.name,
                     "ext": fp.suffix.lower().lstrip("."),
                 })
-        return {"custom_fonts": custom, "dir": str(FONTS_DIR)}
+        return {"custom_fonts": custom, "dir": str(FONTS_DIR), "sig": "|".join(sig_parts)}
 
     def get_custom_font_data(self, filename: str) -> Dict[str, Any]:
         safe_name = Path(str(filename or "")).name
@@ -664,19 +674,8 @@ class Api:
 
         disk_mb_s = self._measure_disk_write_mbs(dl_dir) if measure_disk else self._disk_mb_s_cache
 
-        def _dir_has_session_db(folder: Path) -> bool:
-            try:
-                if not folder.exists():
-                    return False
-                for p in folder.rglob("*"):
-                    if p.is_file() and p.stat().st_size > 4096:
-                        return True
-            except OSError:
-                pass
-            return False
-
-        ns_martg_exists = _dir_has_session_db(MARTG_STORAGE_DIR)
-        default_tdl_exists = _dir_has_session_db(Path.home() / ".tdl")
+        ns_martg_exists = self._session_db_exists("martg")
+        default_tdl_exists = self._session_db_exists("default")
 
         return {
             "cpu_count": cpu_count,
@@ -1193,6 +1192,150 @@ class Api:
             return f"socks5://127.0.0.1:{local_port}"
         return ""
 
+    def _session_db_exists(self, ns: Optional[str] = None) -> bool:
+        """Check whether the exact session BoltDB/KV file (excluding logs/empty 32KB stubs) exists."""
+        target_ns = (ns or self.settings.session_ns or "default").strip() or "default"
+        try:
+            if target_ns == "martg":
+                db = MARTG_STORAGE_DIR / "martg"
+                if db.is_file() and db.stat().st_size > 32768:
+                    return True
+                if MARTG_STORAGE_DIR.exists():
+                    for p in MARTG_STORAGE_DIR.iterdir():
+                        if p.is_file() and p.suffix.lower() != ".log" and p.stat().st_size > 32768:
+                            return True
+                return False
+
+            tdl_home = Path.home() / ".tdl"
+            for cand in (tdl_home / "data" / target_ns, tdl_home / "data.kv"):
+                if cand.is_file() and cand.stat().st_size > 32768:
+                    return True
+        except OSError:
+            pass
+        return False
+
+    @staticmethod
+    def _is_session_auth_error(raw_err: str) -> bool:
+        low = (raw_err or "").lower()
+        markers = (
+            "not authorized",
+            "auth_key_unregistered",
+            "session_revoked",
+            "session_expired",
+            "user_deactivated",
+            "please login first",
+            "unauthorized",
+            "invalid session",
+            "corrupt",
+        )
+        return any(m in low for m in markers)
+
+    def check_session_auth(self, ns_override: str = "") -> Dict[str, Any]:
+        """Verify live Telegram access for the active or requested session namespace."""
+        lang = self.settings.language or "ru"
+        ns = (ns_override or self.settings.session_ns or "default").strip() or "default"
+        kind = "independent" if ns == "martg" else "shared"
+
+        if not TDL_EXE.exists():
+            return {
+                "ok": False,
+                "authorized": False,
+                "status": "missing",
+                "broken": True,
+                "session_ns": ns,
+                "kind": kind,
+                "sys_info": self.get_system_info(),
+                "error": self._tr("Нет активной сессии", "No active session"),
+            }
+
+        if not self._session_db_exists(ns):
+            return {
+                "ok": False,
+                "authorized": False,
+                "status": "missing",
+                "broken": False,
+                "session_ns": ns,
+                "kind": kind,
+                "sys_info": self.get_system_info(),
+                "error": self._tr("Нет активной сессии", "No active session"),
+            }
+
+        with self._lock:
+            if self._dl_state.get("active"):
+                return {
+                    "ok": True,
+                    "authorized": True,
+                    "status": "active",
+                    "busy": True,
+                    "session_ns": ns,
+                    "kind": kind,
+                    "sys_info": self.get_system_info(),
+                    "message": self._tr("Сессия активна (идёт скачивание)", "Session active (download running)"),
+                }
+
+        cmd = [
+            str(TDL_EXE), "chat", "ls", "-o", "json", "-f", "false",
+            "--reconnect-timeout", "6s",
+        ] + self._base_ns_flags(ns)
+        try:
+            proxy_url = self._resolve_effective_proxy()
+            if proxy_url:
+                cmd.extend(["--proxy", proxy_url])
+        except Exception as exc:
+            return {
+                "ok": False,
+                "authorized": False,
+                "status": "broken",
+                "broken": True,
+                "session_ns": ns,
+                "kind": kind,
+                "sys_info": self.get_system_info(),
+                "error": translate_error(str(exc), lang),
+            }
+
+        try:
+            with self._db_lock:
+                proc = self._run_tdl_short(cmd, timeout=16)
+            if proc.returncode == 0:
+                return {
+                    "ok": True,
+                    "authorized": True,
+                    "status": "active",
+                    "broken": False,
+                    "session_ns": ns,
+                    "kind": kind,
+                    "sys_info": self.get_system_info(),
+                    "message": (
+                        self._tr("Доступ подтверждён • Отдельная сессия (MarTg)", "Access verified • Independent session (MarTg)")
+                        if kind == "independent"
+                        else self._tr("Доступ подтверждён • Прямая (общая с Telegram)", "Access verified • Direct (shared with Telegram)")
+                    ),
+                }
+            combined = clean_ansi((proc.stderr or "") + "\n" + (proc.stdout or ""))
+            return {
+                "ok": False,
+                "authorized": False,
+                "status": "broken",
+                "broken": True,
+                "session_ns": ns,
+                "kind": kind,
+                "sys_info": self.get_system_info(),
+                "error": self._tr("Нет активной сессии", "No active session"),
+                "detail": translate_error(combined or "Session check failed", lang),
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "authorized": False,
+                "status": "broken",
+                "broken": True,
+                "session_ns": ns,
+                "kind": kind,
+                "sys_info": self.get_system_info(),
+                "error": self._tr("Нет активной сессии", "No active session"),
+                "detail": translate_error(str(exc), lang),
+            }
+
     def _base_ns_flags(self, ns_override: Optional[str] = None) -> List[str]:
         ns = (ns_override or self.settings.session_ns or "default").strip() or "default"
         flags = ["-n", ns]
@@ -1348,60 +1491,111 @@ class Api:
         if not qr_lines:
             return None
         # Determine exact QR character width from the quiet-zone header line (or median row width)
-        stripped = [ln.rstrip("\r\n") for ln in qr_lines if ln.strip("\r\n")]
-        if not stripped:
-            return None
-        first_len = len(stripped[0].rstrip())
-        w = first_len if first_len >= 12 else max(len(ln.rstrip()) for ln in stripped)
-        if w < 12:
+        # avoiding ANSI/terminal wrap noise at line edges
+        non_empty = [ln.rstrip() for ln in qr_lines if ln.strip()]
+        if len(non_empty) < 12:
             return None
 
-        border_ch = stripped[0][0] if stripped[0] else "█"
+        # Strip common leading spaces across the block
+        lead_spaces = min(len(ln) - len(ln.lstrip(" ")) for ln in non_empty)
+        trimmed = [ln[lead_spaces:] for ln in non_empty]
+        # Pure QR lines only contain block elements or spaces
+        qr_chars = set(" \u2588\u2580\u2584")
+        filtered = []
+        for ln in trimmed:
+            clean_ln = "".join(ch if ch in qr_chars else " " for ch in ln).rstrip()
+            if clean_ln:
+                filtered.append(clean_ln)
+        if len(filtered) < 12:
+            return None
+
+        widths = sorted(len(ln) for ln in filtered)
+        max_w = widths[len(widths) // 2]
+        # Top & bottom rows with full-width █ / ▀ / ▄ reflect actual module width best
+        dense_widths = [len(ln) for ln in filtered if any(c in ln for c in ("\u2588", "\u2580", "\u2584"))]
+        if dense_widths:
+            max_w = max(dense_widths)
+
         raw_rows: List[List[int]] = []
-        for ln in stripped:
-            padded = ln[:w].ljust(w, border_ch)
-            top: List[int] = []
-            bot: List[int] = []
+        for ln in filtered:
+            padded = ln[:max_w].ljust(max_w, " ")
+            top_row: List[int] = []
+            bot_row: List[int] = []
             for ch in padded:
-                if ch == "█":
-                    top.append(1)
-                    bot.append(1)
-                elif ch == "▀":
-                    top.append(1)
-                    bot.append(0)
-                elif ch == "▄":
-                    top.append(0)
-                    bot.append(1)
+                if ch == "\u2588":
+                    top_row.append(1)
+                    bot_row.append(1)
+                elif ch == "\u2580":
+                    top_row.append(1)
+                    bot_row.append(0)
+                elif ch == "\u2584":
+                    top_row.append(0)
+                    bot_row.append(1)
                 else:
-                    top.append(0)
-                    bot.append(0)
-            raw_rows.append(top)
-            raw_rows.append(bot)
+                    top_row.append(0)
+                    bot_row.append(0)
+            raw_rows.append(top_row)
+            raw_rows.append(bot_row)
 
-        if not raw_rows:
-            return None
-        # Quiet zone corner (0,0) is always background; invert if terminal printed █ for quiet zone
-        if raw_rows[0][0] == 1:
-            raw_rows = [[1 - v for v in r] for r in raw_rows]
+        # Invert colors if terminal rendered white-on-black vs black-on-white quiet zone
+        # Corner finder patterns inside QR always occupy corners -> after bounding crop, top row is dark finder edge
+        # Find tight bounding box of dark vs light polarity that yields squarest matrix with finder at (0,0)
+        def _crop(grid: List[List[int]]) -> List[List[int]]:
+            h_g = len(grid)
+            w_g = len(grid[0]) if h_g else 0
+            r_idx = [r for r in range(h_g) if any(grid[r])]
+            c_idx = [c for c in range(w_g) if any(grid[r][c] for r in range(h_g))]
+            if not r_idx or not c_idx:
+                return []
+            r0, r1 = r_idx[0], r_idx[-1]
+            c0, c1 = c_idx[0], c_idx[-1]
+            return [row[c0:c1 + 1] for row in grid[r0:r1 + 1]]
 
-        # Trim bounding box of active modules (1s) and re-pad with clean 2-module quiet zone
-        rows_with_1 = [i for i, r in enumerate(raw_rows) if any(r)]
-        cols_with_1 = [j for j in range(w) if any(r[j] for r in raw_rows)]
-        if not rows_with_1 or not cols_with_1:
+        m_normal = _crop(raw_rows)
+        m_inv = _crop([[1 - v for v in r] for r in raw_rows])
+
+        def _score_finder(mat: List[List[int]]) -> Tuple[int, List[List[int]]]:
+            if not mat or len(mat) < 21 or len(mat[0]) < 21:
+                return (-999, mat)
+            h_m, w_m = len(mat), len(mat[0])
+            # Trim 1 empty bottom row caused by odd module height encoded in half-blocks
+            if abs(h_m - w_m) == 1 and h_m > w_m and sum(mat[-1]) == 0:
+                mat = mat[:-1]
+                h_m -= 1
+            # Force exact square by padding/clipping symmetric edge if off by 1 due to terminal cursor
+            if abs(h_m - w_m) > 3:
+                return (-500, mat)
+            score = 0
+            # Valid QR always has 7x7 Finder patterns at Top-Left, Top-Right, Bottom-Left:
+            # Row 0 of each finder is 7 solid dark modules (sum >= 6)
+            for rr, cc in ((0, 0), (0, w_m - 7), (h_m - 7, 0)):
+                score += sum(mat[rr][cc:cc + 7])
+                score += sum(mat[rr + 6][cc:cc + 7])
+                # Center 3x3 box of finder is dark (mat[rr+3][cc+3] == 1)
+                score += 4 if mat[rr + 3][cc + 3] == 1 else -4
+                # Inner ring around center is light (mat[rr+1][cc+1] == 0)
+                score += 3 if mat[rr + 1][cc + 1] == 0 else -3
+            return (score, mat)
+
+        s1, c1 = _score_finder(m_normal)
+        s2, c2 = _score_finder(m_inv)
+        chosen = c2 if s2 > s1 else c1
+        if not chosen or len(chosen) < 21:
             return None
-        r0, r1 = rows_with_1[0], rows_with_1[-1]
-        c0, c1 = cols_with_1[0], cols_with_1[-1]
-        core = [r[c0:c1 + 1] for r in raw_rows[r0:r1 + 1]]
-        core_h = len(core)
-        core_w = len(core[0]) if core else 0
-        # Ensure exact square core if half-block parity differs by 0
-        if core_h < 15 or core_w < 15:
-            return None
+
+        # Normalize to exact square + 2-module quiet zone around all sides
+        sz = max(len(chosen), len(chosen[0]))
+        while len(chosen) < sz:
+            chosen.append([0] * len(chosen[0]))
+        for r in chosen:
+            while len(r) < sz:
+                r.append(0)
+        chosen = [r[:sz] for r in chosen[:sz]]
 
         margin = 2
-        out_w = core_w + margin * 2
+        out_w = sz + margin * 2
         out: List[List[int]] = [[0] * out_w for _ in range(margin)]
-        for r in core:
+        for r in chosen:
             out.append(([0] * margin) + r + ([0] * margin))
         out.extend([[0] * out_w for _ in range(margin)])
         return out
@@ -1559,9 +1753,11 @@ class Api:
             with self._db_lock:
                 proc = self._run_tdl_short(cmd, timeout=45)
             if proc.returncode != 0:
+                raw_err = clean_ansi(proc.stderr or proc.stdout or self._tr("Не удалось получить список чатов", "Failed to fetch chat list"))
                 return {
                     "ok": False,
-                    "error": translate_error(clean_ansi(proc.stderr or proc.stdout or self._tr("Не удалось получить список чатов", "Failed to fetch chat list")), lang),
+                    "session_broken": self._is_session_auth_error(raw_err),
+                    "error": translate_error(raw_err, lang),
                     "chats": [],
                 }
             raw = proc.stdout.strip()
@@ -1634,9 +1830,11 @@ class Api:
             with self._db_lock:
                 proc = self._run_tdl_short(cmd, timeout=120)
             if proc.returncode != 0:
+                raw_err = clean_ansi(proc.stderr or proc.stdout or "Ошибка получения сообщений")
                 return {
                     "ok": False,
-                    "error": translate_error(clean_ansi(proc.stderr or proc.stdout or "Ошибка получения сообщений")),
+                    "session_broken": self._is_session_auth_error(raw_err),
+                    "error": translate_error(raw_err, self.settings.language or "ru"),
                 }
             if not out_path.exists():
                 return {"ok": False, "error": "В последних сообщениях не найдено файлов."}
@@ -2951,6 +3149,11 @@ class Api:
             st["ok"] = ok
             st["stopped"] = stopped
             st["message"] = final_msg
+            st["session_broken"] = bool(
+                (not ok) and (not stopped) and self._is_session_auth_error(
+                    final_msg + "\n" + "\n".join((st.get("raw_logs") or [])[-12:])
+                )
+            )
             st["anomaly_alert"] = ""
             st["elapsed_sec"] = elapsed
 
