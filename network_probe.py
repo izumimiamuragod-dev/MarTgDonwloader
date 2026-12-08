@@ -361,10 +361,10 @@ def inspect_proxy_processes_cmdline() -> Dict[str, Dict[str, Any]]:
         ps = subprocess.run(
             [
                 "powershell", "-NoProfile", "-Command",
-                "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'ws|proxy|tg|xray|v2ray|sing|clash|mihomo|hiddify' } | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress",
+                "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'ws|proxy|tg|xray|v2ray|sing|clash|mihomo|hiddify|neko|throne|shadow|tun|trojan|gost|warp|amnezia|outline|tor|lantern|privoxy|fiddler' } | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress",
             ],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            creationflags=CREATE_NO_WINDOW, timeout=3,
+            creationflags=CREATE_NO_WINDOW, timeout=4,
         )
         raw = (ps.stdout or "").strip()
         if not raw:
@@ -396,6 +396,24 @@ def inspect_proxy_processes_cmdline() -> Dict[str, Dict[str, Any]]:
     return info
 
 
+def _get_env_proxies() -> List[Tuple[str, int, str]]:
+    found: List[Tuple[str, int, str]] = []
+    for k in ("ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"):
+        val = (os.environ.get(k) or "").strip()
+        if not val:
+            continue
+        try:
+            u = urllib.parse.urlparse(val if "://" in val else f"http://{val}")
+            h = (u.hostname or "").strip()
+            if h in ("localhost", "0.0.0.0", "::1"):
+                h = "127.0.0.1"
+            if h == "127.0.0.1" and u.port:
+                found.append((h, int(u.port), f"env:{k.lower()}"))
+        except Exception:
+            pass
+    return found
+
+
 def discover_listening_proxy_ports() -> Tuple[List[Tuple[str, int, str, str]], List[Tuple[str, int, str, str]]]:
     named: List[Tuple[str, int, str, str]] = []
     fallback: List[Tuple[str, int, str, str]] = []
@@ -419,9 +437,14 @@ def discover_listening_proxy_ports() -> Tuple[List[Tuple[str, int, str, str]], L
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             creationflags=CREATE_NO_WINDOW, timeout=3,
         )
-        proxy_kw = ("ws", "proxy", "tg", "xray", "v2ray", "sing", "clash", "neko", "hiddify", "mihomo", "shadow")
+        proxy_kw = (
+            "ws", "proxy", "tg", "xray", "v2ray", "sing", "clash", "neko", "hiddify",
+            "mihomo", "shadow", "throne", "trojan", "gost", "warp", "amnezia",
+            "outline", "tor", "lantern", "privoxy", "fiddler", "charles",
+        )
         for line in ns.stdout.splitlines():
-            if "LISTENING" not in line.upper():
+            up = line.upper()
+            if "LISTEN" not in up and "ПРОСЛУШ" not in up:
                 continue
             cols = line.split()
             if len(cols) < 5:
@@ -442,15 +465,19 @@ def discover_listening_proxy_ports() -> Tuple[List[Tuple[str, int, str, str]], L
             host = "127.0.0.1" if host_raw in ("0.0.0.0", "127.0.0.1", "[::]", "[::1]") else host_raw.strip("[]")
             if host not in ("127.0.0.1", "::1"):
                 continue
+            key = (host, port)
+            if key in seen:
+                continue
             if any(kw in pname for kw in proxy_kw):
-                key = (host, port)
-                if key not in seen:
-                    seen.add(key)
-                    named.append((host, port, pname, sec))
+                seen.add(key)
+                named.append((host, port, pname, sec))
+            elif host == "127.0.0.1" and port >= 1024:
+                seen.add(key)
+                fallback.append((host, port, pname, sec))
     except Exception:
         pass
 
-    for wh, wp, wp_name in get_windows_system_proxies():
+    for wh, wp, wp_name in get_windows_system_proxies() + _get_env_proxies():
         if (wh, wp) not in seen:
             seen.add((wh, wp))
             named.append((wh, wp, wp_name, ""))
@@ -475,6 +502,7 @@ def discover_listening_proxy_ports() -> Tuple[List[Tuple[str, int, str, str]], L
 
 
 def auto_detect_proxy(existing_secret: str = "", lang: str = "ru") -> Dict[str, Any]:
+    """Scan active local proxy processes, OS proxy settings, and listening ports on this PC."""
     named, fallback = discover_listening_proxy_ports()
     candidates = named + fallback
     fallback_socks: Optional[Tuple[str, int, str]] = None
@@ -482,22 +510,31 @@ def auto_detect_proxy(existing_secret: str = "", lang: str = "ru") -> Dict[str, 
 
     for host, port, pname, cmd_secret in candidates:
         try:
-            with socket.create_connection((host, port), timeout=0.25):
+            with socket.create_connection((host, port), timeout=0.22):
                 pass
         except Exception:
             continue
 
+        is_tgws = ("ws" in pname or "tg" in pname)
         try:
             t0 = time.perf_counter()
-            s = socks5_connect(host, port, "149.154.167.50", 443, timeout=3.0)
+            s = socks5_connect(host, port, "149.154.167.50", 443, timeout=2.6)
             s.close()
             ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
-            return {"ok": True, "mode": "tgws", "host": host, "port": port, "process": pname, "ping_ms": ms, "verified_tg": True}
+            return {
+                "ok": True,
+                "mode": "tgws" if is_tgws else "socks5",
+                "host": host,
+                "port": port,
+                "process": pname,
+                "ping_ms": ms,
+                "verified_tg": True,
+            }
         except Exception:
             pass
 
         try:
-            with socket.create_connection((host, port), timeout=0.4) as sock:
+            with socket.create_connection((host, port), timeout=0.35) as sock:
                 sock.sendall(b"\x05\x01\x00")
                 resp = sock.recv(2)
                 if len(resp) == 2 and resp[0] == 5 and fallback_socks is None:
@@ -505,31 +542,30 @@ def auto_detect_proxy(existing_secret: str = "", lang: str = "ru") -> Dict[str, 
         except Exception:
             pass
 
-        candidate_secret = cmd_secret or existing_secret.strip()
-        if candidate_secret:
+        if cmd_secret:
             try:
-                ms = ping_mtproto_dc(host, port, candidate_secret, dc_id=2, timeout=3.0)
+                ms = ping_mtproto_dc(host, port, cmd_secret, dc_id=2, timeout=2.8)
                 return {
                     "ok": True, "mode": "mtproto", "host": host, "port": port,
-                    "secret": candidate_secret, "process": pname, "ping_ms": ms, "verified_tg": True,
+                    "secret": cmd_secret, "process": pname, "ping_ms": ms, "verified_tg": True,
                 }
             except Exception:
                 pass
 
-        if pname:
-            try:
-                t0 = time.perf_counter()
-                s = http_connect(host, port, "149.154.167.50", 443, timeout=2.5)
-                s.close()
-                ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
-                return {"ok": True, "mode": "http", "host": host, "port": port, "process": pname, "ping_ms": ms, "verified_tg": True}
-            except Exception:
-                if named_non_socks is None:
-                    named_non_socks = (host, port, pname, cmd_secret)
+        try:
+            t0 = time.perf_counter()
+            s = http_connect(host, port, "149.154.167.50", 443, timeout=2.2)
+            s.close()
+            ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
+            return {"ok": True, "mode": "http", "host": host, "port": port, "process": pname, "ping_ms": ms, "verified_tg": True}
+        except Exception:
+            if pname and named_non_socks is None:
+                named_non_socks = (host, port, pname, cmd_secret)
 
     if fallback_socks:
         h, p, pn = fallback_socks
-        return {"ok": True, "mode": "tgws", "host": h, "port": p, "process": pn, "verified_tg": False}
+        is_tgws = ("ws" in pn or "tg" in pn)
+        return {"ok": True, "mode": "tgws" if is_tgws else "socks5", "host": h, "port": p, "process": pn, "verified_tg": False}
 
     if named_non_socks:
         h, p, pn, _ = named_non_socks
@@ -538,16 +574,18 @@ def auto_detect_proxy(existing_secret: str = "", lang: str = "ru") -> Dict[str, 
             "hint_host": h,
             "hint_port": p,
             "error": (
-                f"Найден процесс {pn} на {h}:{p}, но он работает как MTProto-прокси и требует секрет. "
-                f"Скопируйте ссылку tg://proxy?... из окна {pn} и вставьте её в поле выше."
+                f"Найден процесс {pn} на {h}:{p}, но он требует секрет MTProto или авторизацию. "
+                f"Скопируйте ссылку tg://proxy?... и вставьте её в поле выше."
+                if lang == "ru" else
+                f"Found {pn} on {h}:{p}, but it requires an MTProto secret or auth. Paste its tg://proxy?... link above."
             ),
         }
 
     return {
         "ok": False,
         "error": (
-            "TG WS Proxy не обнаружен. Запустите прокси или вставьте его ссылку tg://proxy?... / socks5://... выше."
+            "Активный прокси на ПК не обнаружен. Запустите прокси (TG WS Proxy / Clash / v2rayN) или вставьте ссылку выше."
             if lang == "ru" else
-            "Local proxy not detected. Start your proxy or paste its tg://proxy?... / socks5://... link above."
+            "No active local proxy detected on this PC. Start your proxy or paste its link above."
         ),
     }
